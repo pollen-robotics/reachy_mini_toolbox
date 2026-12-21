@@ -7,16 +7,20 @@ the current landmarks, as in MediaPipe, so the detector only runs when the face
 is lost. Both models run on the CPU with onnxruntime and OpenCV.
 """
 
+import time
+
 import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
 from reachy_mini_toolbox.vision._onnx import (
+    TrackedRect,
     crop_rect,
     cv2,
     make_session,
     rect_around,
     to_landmarks,
 )
+from reachy_mini_toolbox.vision._scheduler import FrameScheduler
 
 # Outer eye corners in the MediaPipe face mesh landmarks.
 LEFT_EYE = 33
@@ -29,6 +33,11 @@ _YUNET_STRIDES = (8, 16, 32)
 _FACE_SCALE = 1.5  # crop size relative to the face, as in MediaPipe
 
 
+def _off_center(crop, found, tolerance=0.1):
+    """Tell whether the face ``found`` is off the center of ``crop`` by more than ``tolerance`` of its size."""
+    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > tolerance * crop[2]
+
+
 def _landmark(face_landmarks, index):
     """Return one landmark from either a landmark list or a legacy landmark proto."""
     if hasattr(face_landmarks, "landmark"):
@@ -39,7 +48,14 @@ def _landmark(face_landmarks, index):
 class HeadTracker:
     """Head Tracker estimating the eye center and head roll from face landmarks."""
 
-    def __init__(self, tracking=True, num_threads=1, presence_threshold=0.5):
+    def __init__(
+        self,
+        tracking=True,
+        num_threads=1,
+        presence_threshold=0.5,
+        max_rate=None,
+        background=False,
+    ):
         """Initialize the Head Tracker.
 
         Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
@@ -53,6 +69,14 @@ class HeadTracker:
                 in total CPU; 0 uses all cores for lower latency.
             presence_threshold: Minimum face presence score of the landmark
                 model, below which the face is considered lost.
+            max_rate: Run the models at most this many times per second, and
+                return the previous result in between. Head motion is smooth
+                enough for 10 to 15 runs per second, at a third to a half of
+                the CPU of every 30 fps frame.
+            background: Run the models in a background thread on the latest
+                frame given, so calls never wait for them and return the latest
+                result (None until the first frame is processed). Call
+                ``close()`` or use the tracker as a context manager to stop it.
 
         """
         self.tracking = tracking
@@ -62,7 +86,20 @@ class HeadTracker:
         )
         self._session = make_session(get_model_path("face_landmark.onnx"), num_threads)
         self._input_name = self._session.get_inputs()[0].name
-        self._rect = None  # crop of the next frame while tracking
+        self._tracked = None  # TrackedRect of the face while tracking
+        self._scheduler = FrameScheduler(self._process, max_rate, background)
+
+    def close(self):
+        """Stop the background thread, if any."""
+        self._scheduler.close()
+
+    def __enter__(self):
+        """Return the tracker."""
+        return self
+
+    def __exit__(self, *exc):
+        """Stop the background thread, if any."""
+        self.close()
 
     def _detect(self, img):
         """Return the crop rect of the most confident face found by YuNet, or None."""
@@ -126,26 +163,45 @@ class HeadTracker:
         angle = np.arctan2(eyes[1], eyes[0])
         return rect_around(points[:, :2], angle, _FACE_SCALE)
 
-    def _face_points(self, img):
+    def _face_points(self, img, velocity=(0.0, 0.0)):
         """Return the (468, 3) pixel landmarks of the tracked face, or None."""
-        tracked = self.tracking and self._rect is not None
-        rect = self._rect if tracked else self._detect(img)
-        self._rect = None
+        now = time.monotonic()
+        previous = self._tracked
+        tracked = self.tracking and previous is not None
+        rect = previous.predict(now) if tracked else self._detect(img)
+        self._tracked = None
         if rect is None:
             return None
         points, presence = self._landmarks(img, rect)
         if presence < self.presence_threshold:
-            # Lost the tracked face: look for it again in this frame.
-            return self._face_points(img) if tracked else None
-        if not tracked:
+            # Lost the tracked face: look for it again in this frame, keeping
+            # its velocity so a moving face is not lost again right away.
+            return self._face_points(img, previous.velocity) if tracked else None
+        rect_found = self._rect_from_landmarks(points)
+        if not tracked or _off_center(rect, rect_found):
             # The detector's crop is coarse (its eye keypoints underestimate the
-            # head roll): run the landmarks once more on the crop they give.
-            refined, presence = self._landmarks(img, self._rect_from_landmarks(points))
+            # head roll), and the landmarks are pulled toward the crop center when
+            # the face moved far since the last frame: run the landmarks once more
+            # on the crop they give.
+            refined, presence = self._landmarks(img, rect_found)
             if presence >= self.presence_threshold:
                 points = refined
         if self.tracking:
-            self._rect = self._rect_from_landmarks(points)
+            rect = self._rect_from_landmarks(points)
+            self._tracked = (
+                previous.follow(rect, now)
+                if tracked
+                else TrackedRect(rect, now, velocity)
+            )
         return points
+
+    def _process(self, img):
+        """Run the models on one frame: (468, 3) pixel landmarks and frame size, or None."""
+        points = self._face_points(img)
+        if points is None:
+            return None
+        h, w = img.shape[:2]
+        return points, w, h
 
     def get_face_landmarks(self, img):
         """Return the 468 landmarks of the face in a BGR camera frame, or None.
@@ -153,10 +209,10 @@ class HeadTracker:
         Each landmark has ``x`` and ``y`` normalized to [0, 1] in the image,
         with the MediaPipe face mesh numbering.
         """
-        points = self._face_points(img)
-        if points is None:
+        result = self._scheduler(img)
+        if result is None:
             return None
-        h, w = img.shape[:2]
+        points, w, h = result
         return to_landmarks(points, w, h)
 
     def _eyes(self, img):
@@ -165,10 +221,10 @@ class HeadTracker:
         Reads the two eye corners straight from the model output, without
         building the 468 landmark objects of ``get_face_landmarks``.
         """
-        points = self._face_points(img)
-        if points is None:
+        result = self._scheduler(img)
+        if result is None:
             return None
-        h, w = img.shape[:2]
+        points, w, h = result
         size = np.array((w, h))
         left_eye = points[LEFT_EYE, :2] / size * 2 - 1
         right_eye = points[RIGHT_EYE, :2] / size * 2 - 1

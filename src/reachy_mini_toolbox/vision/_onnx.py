@@ -87,3 +87,38 @@ def rect_around(points, angle, scale, shift_y=0.0):
 def to_landmarks(points, width, height):
     """Convert (N, 3) pixel points to a list of normalized ``Landmark``."""
     return [Landmark(x / width, y / height, z / width) for x, y, z in points]
+
+
+# Longest gap over which a tracked crop is moved along its velocity.
+_MAX_PREDICTION = 0.5  # seconds
+
+
+class TrackedRect:
+    """A tracked crop rect, moved along its recent velocity before each use.
+
+    When the tracker runs at a low rate, the face or hand moves further between
+    two frames. Moving the crop by the velocity measured between the last two
+    frames keeps it in the crop, instead of losing it and running the detector.
+    """
+
+    def __init__(self, rect, time, velocity=(0.0, 0.0)):
+        """Track ``rect`` (as placed at ``time``, in seconds) with ``velocity`` (px/s)."""
+        self.rect = rect
+        self.time = time
+        self.velocity = np.asarray(velocity, float)
+
+    def predict(self, time):
+        """Return the rect moved to where it should be at ``time``."""
+        dt = min(max(time - self.time, 0.0), _MAX_PREDICTION)
+        cx, cy, side, angle = self.rect
+        vx, vy = self.velocity * dt
+        return (cx + vx, cy + vy, side, angle)
+
+    def follow(self, rect, time):
+        """Return the tracked rect for ``rect`` found at ``time``, updating the velocity."""
+        dt = time - self.time
+        velocity = np.zeros(2)
+        if 0 < dt <= _MAX_PREDICTION:
+            # The landmarks are steady enough to use the last displacement as is.
+            velocity = (np.array(rect[:2]) - self.rect[:2]) / dt
+        return TrackedRect(rect, time, velocity)

@@ -7,10 +7,13 @@ the current landmarks, so the palm detector only runs when hands are missing.
 Both models run on the CPU with onnxruntime and OpenCV.
 """
 
+import time
+
 import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
 from reachy_mini_toolbox.vision._onnx import (
+    TrackedRect,
     crop_rect,
     cv2,
     make_session,
@@ -18,6 +21,7 @@ from reachy_mini_toolbox.vision._onnx import (
     rect_around,
     to_landmarks,
 )
+from reachy_mini_toolbox.vision._scheduler import FrameScheduler
 
 # Indices in the 21 MediaPipe hand landmarks.
 WRIST = 0
@@ -46,6 +50,11 @@ def _palm_anchors():
     return np.concatenate(anchors)
 
 
+def _off_center(crop, found, tolerance=0.1):
+    """Tell whether ``found`` is off the center of ``crop`` by more than ``tolerance`` of its size."""
+    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > tolerance * crop[2]
+
+
 def _hand_angle(base, tip):
     """Return the rotation that makes the ``base`` -> ``tip`` direction point up."""
     return normalize_angle(
@@ -56,7 +65,15 @@ def _hand_angle(base, tip):
 class HandTracker:
     """Hand Tracker detecting hands and their 21 landmarks in camera frames."""
 
-    def __init__(self, nb_hands=1, model_complexity=1, tracking=True, num_threads=1):
+    def __init__(
+        self,
+        nb_hands=1,
+        model_complexity=1,
+        tracking=True,
+        num_threads=1,
+        max_rate=None,
+        background=False,
+    ):
         """Initialize the Hand Tracker.
 
         Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
@@ -70,6 +87,12 @@ class HandTracker:
                 CPU. Set to False when images are unrelated stills.
             num_threads: CPU threads for each model. 1 is the cheapest in total
                 CPU; 0 uses all cores for lower latency.
+            max_rate: Run the models at most this many times per second, and
+                return the previous result in between.
+            background: Run the models in a background thread on the latest
+                frame given, so calls never wait for them and return the latest
+                result (None until the first frame is processed). Call
+                ``close()`` or use the tracker as a context manager to stop it.
 
         """
         self.nb_hands = nb_hands
@@ -82,8 +105,21 @@ class HandTracker:
             get_model_path("handpose_estimation_mediapipe_2023feb.onnx"), num_threads
         )
         self._anchors = _palm_anchors()
-        self._rects = []  # crops of the next frame while tracking
+        self._tracked = []  # TrackedRect of each hand while tracking
         self._frames_since_detection = 0
+        self._scheduler = FrameScheduler(self._process, max_rate, background)
+
+    def close(self):
+        """Stop the background thread, if any."""
+        self._scheduler.close()
+
+    def __enter__(self):
+        """Return the tracker."""
+        return self
+
+    def __exit__(self, *exc):
+        """Stop the background thread, if any."""
+        self.close()
 
     def _detect_palms(self, img):
         """Return crop rects for the palms found in ``img``, most confident first."""
@@ -164,36 +200,64 @@ class HandTracker:
 
     def _hands_points(self, img):
         """Return the (21, 3) pixel landmarks of each hand in ``img``."""
-        rects = list(self._rects) if self.tracking else []
+        now = time.monotonic()
+        # (crop to run, its TrackedRect or None for a new hand)
+        tracked = [(t.predict(now), t) for t in self._tracked] if self.tracking else []
         self._frames_since_detection += 1
-        if not rects or (
-            len(rects) < self.nb_hands
+        if not tracked or (
+            len(tracked) < self.nb_hands
             and self._frames_since_detection >= _REDETECT_EVERY
         ):
             self._frames_since_detection = 0
             for rect in self._detect_palms(img):
-                if len(rects) >= self.nb_hands:
+                if len(tracked) >= self.nb_hands:
                     break
-                if not self._overlaps(rect, rects):
-                    rects.append(rect)
+                if not self._overlaps(rect, [r for r, _ in tracked]):
+                    tracked.append((rect, None))
 
-        hands, next_rects = [], []
-        for rect in rects:
+        hands, next_tracked = [], []
+        for rect, previous in tracked:
             points, presence = self._landmarks(img, rect)
             if presence < self.presence_threshold:
                 continue
             next_rect = self._rect_from_landmarks(points)
-            if self._overlaps(next_rect, next_rects):
+            if previous is not None and _off_center(rect, next_rect):
+                # The landmarks are pulled toward the crop center when the hand
+                # moved far since the last frame: run them once more on the
+                # crop they give.
+                refined, presence = self._landmarks(img, next_rect)
+                if presence >= self.presence_threshold:
+                    points = refined
+                    next_rect = self._rect_from_landmarks(points)
+            if self._overlaps(next_rect, [t.rect for t in next_tracked]):
                 continue  # two crops converged on the same hand
             hands.append(points)
-            next_rects.append(next_rect)
+            next_tracked.append(
+                previous.follow(next_rect, now)
+                if previous is not None
+                else TrackedRect(next_rect, now)
+            )
 
-        if self.tracking and self._rects and not hands:
-            # Lost every tracked hand: look for hands again in this frame.
-            self._rects = []
-            return self._hands_points(img)
-        self._rects = next_rects if self.tracking else []
+        if self.tracking and self._tracked and not hands:
+            # Lost every tracked hand: look for hands again in this frame,
+            # keeping the velocity of the first one so a moving hand is not
+            # lost again right away.
+            velocity = self._tracked[0].velocity
+            self._tracked = []
+            hands = self._hands_points(img)
+            for t in self._tracked:
+                t.velocity = velocity
+            return hands
+        self._tracked = next_tracked if self.tracking else []
         return hands
+
+    def _process(self, img):
+        """Run the models on one frame: pixel landmarks of each hand and frame size, or None."""
+        hands = self._hands_points(img)
+        if not hands:
+            return None
+        h, w = img.shape[:2]
+        return hands, w, h
 
     def get_hands_landmarks(self, img):
         """Get the 21 MediaPipe landmarks of each hand in the image.
@@ -209,10 +273,10 @@ class HandTracker:
             detected.
 
         """
-        hands = self._hands_points(img)
-        if not hands:
+        result = self._scheduler(img)
+        if result is None:
             return None
-        h, w = img.shape[:2]
+        hands, w, h = result
         mirrored = []
         for points in hands:
             points = points.copy()
