@@ -16,6 +16,7 @@ except ImportError as e:
 
 import numpy as np
 
+from reachy_mini_toolbox.vision._clock import FrameClock
 from reachy_mini_toolbox.vision._models import get_model_path
 
 # Outer eye corners in the 478 MediaPipe face landmarks.
@@ -33,21 +34,26 @@ def _landmark(face_landmarks, index):
 class HeadTracker:
     """Head Tracker using the MediaPipe Face Landmarker to estimate head pose."""
 
-    def __init__(self, model_path=None):
+    def __init__(self, model_path=None, tracking=True):
         """Initialize the Head Tracker.
 
         Args:
             model_path: Optional path to a ``face_landmarker.task`` file. By
                 default the model is downloaded once and cached.
+            tracking: Track the face across consecutive frames (MediaPipe VIDEO
+                mode): steadier landmarks, fewer lost faces and less CPU than
+                detecting the face in every frame. Set to False when images are
+                unrelated stills.
 
         """
+        self._clock = FrameClock() if tracking else None
         self.face_mesh = FaceLandmarker.create_from_options(
             FaceLandmarkerOptions(
                 base_options=BaseOptions(
                     model_asset_path=model_path
                     or get_model_path("face_landmarker.task")
                 ),
-                running_mode=RunningMode.IMAGE,
+                running_mode=RunningMode.VIDEO if tracking else RunningMode.IMAGE,
                 num_faces=1,
                 min_face_detection_confidence=0.05,
                 min_tracking_confidence=0.5,
@@ -60,7 +66,10 @@ class HeadTracker:
             image_format=mp.ImageFormat.SRGB,
             data=np.ascontiguousarray(img, dtype=np.uint8),
         )
-        results = self.face_mesh.detect(image)
+        if self._clock is not None:
+            results = self.face_mesh.detect_for_video(image, self._clock.next())
+        else:
+            results = self.face_mesh.detect(image)
         if results.face_landmarks:
             return results.face_landmarks[0]
         return None

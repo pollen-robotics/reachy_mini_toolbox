@@ -10,6 +10,7 @@ from mediapipe.tasks.python.vision import (
     RunningMode,
 )
 
+from reachy_mini_toolbox.vision._clock import FrameClock
 from reachy_mini_toolbox.vision._models import get_model_path
 
 # Index of the middle finger PIP joint in the 21 MediaPipe hand landmarks.
@@ -19,7 +20,7 @@ MIDDLE_FINGER_PIP = 10
 class HandTracker:
     """Hand Tracker using the MediaPipe Hand Landmarker to detect hand positions."""
 
-    def __init__(self, nb_hands=1, model_complexity=1, model_path=None):
+    def __init__(self, nb_hands=1, model_complexity=1, model_path=None, tracking=True):
         """Initialize the Hand Tracker.
 
         Args:
@@ -28,15 +29,20 @@ class HandTracker:
                 Tasks API ships a single hand model, so this is ignored.
             model_path: Optional path to a ``hand_landmarker.task`` file. By
                 default the model is downloaded once and cached.
+            tracking: Track hands across consecutive frames (MediaPipe VIDEO
+                mode): steadier landmarks at the same CPU cost as detecting
+                hands in every frame. Set to False when images are unrelated
+                stills.
 
         """
+        self._clock = FrameClock() if tracking else None
         self.hands = HandLandmarker.create_from_options(
             HandLandmarkerOptions(
                 base_options=BaseOptions(
                     model_asset_path=model_path
                     or get_model_path("hand_landmarker.task")
                 ),
-                running_mode=RunningMode.IMAGE,
+                running_mode=RunningMode.VIDEO if tracking else RunningMode.IMAGE,
                 num_hands=nb_hands,
                 min_hand_detection_confidence=0.5,
             )
@@ -60,9 +66,11 @@ class HandTracker:
         img = cv2.flip(img, 1)
         rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
 
-        results = self.hands.detect(
-            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        )
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        if self._clock is not None:
+            results = self.hands.detect_for_video(image, self._clock.next())
+        else:
+            results = self.hands.detect(image)
         return results.hand_landmarks or None
 
     def get_hands_positions(self, img):
