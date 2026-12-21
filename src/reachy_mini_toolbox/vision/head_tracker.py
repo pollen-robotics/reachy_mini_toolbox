@@ -159,11 +159,26 @@ class HeadTracker:
         h, w = img.shape[:2]
         return to_landmarks(points, w, h)
 
+    def _eyes(self, img):
+        """Return the outer eye corners in [-1, 1] image coordinates, or None.
+
+        Reads the two eye corners straight from the model output, without
+        building the 468 landmark objects of ``get_face_landmarks``.
+        """
+        points = self._face_points(img)
+        if points is None:
+            return None
+        h, w = img.shape[:2]
+        size = np.array((w, h))
+        left_eye = points[LEFT_EYE, :2] / size * 2 - 1
+        right_eye = points[RIGHT_EYE, :2] / size * 2 - 1
+        return left_eye, right_eye
+
     def get_eyes(self, img):
         """Get the coordinates of the eyes from the image."""
-        face_landmarks = self.get_face_landmarks(img)
-        if face_landmarks is not None:
-            return self.get_eyes_from_landmarks(face_landmarks)
+        eyes = self._eyes(img)
+        if eyes is not None:
+            return eyes
 
         return None, None
 
@@ -191,10 +206,11 @@ class HeadTracker:
 
     def get_head_position(self, img):
         """Get the head position and roll from the image."""
-        face_landmarks = self.get_face_landmarks(img)
-        if face_landmarks is not None:
-            eye_center = self.get_eye_center(face_landmarks)  # [-1, 1] [-1, 1]
-            roll = self.get_roll(face_landmarks)
+        eyes = self._eyes(img)
+        if eyes is not None:
+            left_eye, right_eye = eyes
+            eye_center = np.mean([left_eye, right_eye], axis=0)  # [-1, 1] [-1, 1]
+            roll = np.arctan2(right_eye[1] - left_eye[1], right_eye[0] - left_eye[0])
 
             return eye_center, roll
 
