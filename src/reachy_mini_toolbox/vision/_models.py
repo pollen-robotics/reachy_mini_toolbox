@@ -17,17 +17,18 @@ _REMOTE_MODELS = {
         "2b8e922362946a0db67e861bae0f77826980effd/face_detection_yunet_2026may.onnx",
         "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0",
     ),
-    # MediaPipe palm_detection_lite (Apache-2.0), converted to ONNX by the OpenCV Zoo.
-    "palm_detection_mediapipe_2023feb.onnx": (
-        "https://huggingface.co/opencv/palm_detection_mediapipe/resolve/"
-        "233e619dcea1759bf6de707b9b904fe30881ea55/palm_detection_mediapipe_2023feb.onnx",
-        "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c",
+    # MediaPipe palm_detection_lite and hand_landmark_lite (Apache-2.0), from the
+    # OpenCV Zoo's ONNX conversions, quantized to int8 by Pollen Robotics: see the
+    # model card for how, and how they compare with the float models.
+    "palm_detection_lite_int8.onnx": (
+        "https://huggingface.co/pollen-robotics/hand_tracking_mediapipe_lite_int8/resolve/"
+        "0c4cec6083d72e47926bf64d9fbfad40da9b5fe4/palm_detection_lite_int8.onnx",
+        "ea15ca98489709ed235fe875bc2633a4ddfc097fa3b09e9736d9b7fd3baacabb",
     ),
-    # MediaPipe hand_landmark_lite (Apache-2.0), converted to ONNX by the OpenCV Zoo.
-    "handpose_estimation_mediapipe_2023feb.onnx": (
-        "https://huggingface.co/opencv/handpose_estimation_mediapipe/resolve/"
-        "4b2a0b446e5cf2f11fb6b2c7251091c035d2c1f7/handpose_estimation_mediapipe_2023feb.onnx",
-        "db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c",
+    "hand_landmark_lite_int8.onnx": (
+        "https://huggingface.co/pollen-robotics/hand_tracking_mediapipe_lite_int8/resolve/"
+        "0c4cec6083d72e47926bf64d9fbfad40da9b5fe4/hand_landmark_lite_int8.onnx",
+        "056c8061be477421c85f8ef8d993809e03bd5b7b9c6fd0036ca5b30be6acab8e",
     ),
 }
 

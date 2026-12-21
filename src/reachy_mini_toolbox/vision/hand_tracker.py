@@ -99,10 +99,10 @@ class HandTracker:
         self.tracking = tracking
         self.presence_threshold = 0.5
         self._palm = make_session(
-            get_model_path("palm_detection_mediapipe_2023feb.onnx"), num_threads
+            get_model_path("palm_detection_lite_int8.onnx"), num_threads
         )
         self._hand = make_session(
-            get_model_path("handpose_estimation_mediapipe_2023feb.onnx"), num_threads
+            get_model_path("hand_landmark_lite_int8.onnx"), num_threads
         )
         self._anchors = _palm_anchors()
         self._tracked = []  # TrackedRect of each hand while tracking

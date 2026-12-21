@@ -22,5 +22,10 @@ revision and checked by SHA-256 (see `../_models.py`):
 | Model | Repository | License |
 |---|---|---|
 | YuNet face detector (dynamic-input export) | `pollen-robotics/face_detection_yunet_2026may` | MIT |
-| MediaPipe palm detection (lite) | `opencv/palm_detection_mediapipe` | Apache-2.0 |
-| MediaPipe hand landmarks (lite) | `opencv/handpose_estimation_mediapipe` | Apache-2.0 |
+| MediaPipe palm detection (lite), int8 | `pollen-robotics/hand_tracking_mediapipe_lite_int8` | Apache-2.0 |
+| MediaPipe hand landmarks (lite), int8 | `pollen-robotics/hand_tracking_mediapipe_lite_int8` | Apache-2.0 |
+
+The two hand models are int8 versions of the OpenCV Zoo's ONNX conversions
+(`opencv/palm_detection_mediapipe`, `opencv/handpose_estimation_mediapipe`), quantized by
+Pollen Robotics: about twice as fast on a Raspberry Pi CM4, with the same results. The
+model card on the Hub says how they were made and how they compare with the float models.
