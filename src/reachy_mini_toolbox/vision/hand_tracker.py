@@ -3,35 +3,65 @@
 import cv2
 import mediapipe as mp
 import numpy as np
+from mediapipe.tasks.python import BaseOptions
+from mediapipe.tasks.python.vision import (
+    HandLandmarker,
+    HandLandmarkerOptions,
+    RunningMode,
+)
 
-mp_drawing = mp.solutions.drawing_utils
-mp_drawing_styles = mp.solutions.drawing_styles
-mp_hands = mp.solutions.hands
+from reachy_mini_toolbox.vision._models import get_model_path
+
+# Index of the middle finger PIP joint in the 21 MediaPipe hand landmarks.
+MIDDLE_FINGER_PIP = 10
 
 
 class HandTracker:
-    """Hand Tracker using MediaPipe Hands to detect hand positions."""
+    """Hand Tracker using the MediaPipe Hand Landmarker to detect hand positions."""
 
-    def __init__(self, nb_hands=1, model_complexity=1):
-        """Initialize the Hand Tracker."""
-        self.hands = mp_hands.Hands(
-            static_image_mode=True,
-            max_num_hands=nb_hands,
-            min_detection_confidence=0.5,
-            model_complexity=model_complexity,
+    def __init__(self, nb_hands=1, model_complexity=1, model_path=None):
+        """Initialize the Hand Tracker.
+
+        Args:
+            nb_hands: Maximum number of hands to detect.
+            model_complexity: Kept for backward compatibility. The MediaPipe
+                Tasks API ships a single hand model, so this is ignored.
+            model_path: Optional path to a ``hand_landmarker.task`` file. By
+                default the model is downloaded once and cached.
+
+        """
+        self.hands = HandLandmarker.create_from_options(
+            HandLandmarkerOptions(
+                base_options=BaseOptions(
+                    model_asset_path=model_path
+                    or get_model_path("hand_landmarker.task")
+                ),
+                running_mode=RunningMode.IMAGE,
+                num_hands=nb_hands,
+                min_hand_detection_confidence=0.5,
+            )
         )
 
     def get_hands_positions(self, img):
-        """Get the positions of the hands in the image."""
-        img = cv2.flip(img, 1)
+        """Get the positions of the hands in the image.
 
-        results = self.hands.process(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-        if results.multi_hand_landmarks is not None:
+        Args:
+            img: BGR image.
+
+        Returns:
+            A list of palm centers normalized to [-1, 1], or None if no hand is detected.
+
+        """
+        img = cv2.flip(img, 1)
+        rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+
+        results = self.hands.detect(
+            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        )
+        if results.hand_landmarks:
             palm_centers = []
-            for landmarks in results.multi_hand_landmarks:
-                middle_finger_pip_landmark = landmarks.landmark[
-                    mp_hands.HandLandmark.MIDDLE_FINGER_PIP
-                ]
+            for landmarks in results.hand_landmarks:
+                middle_finger_pip_landmark = landmarks[MIDDLE_FINGER_PIP]
                 palm_center = np.array(
                     [middle_finger_pip_landmark.x, middle_finger_pip_landmark.y]
                 )

@@ -8,10 +8,16 @@ The estimated pose is then used to control the Reachy Mini's head and antennas.
 """
 
 import cv2 as cv
-import mediapipe as mp
 import numpy as np
+from mediapipe.tasks.python.vision import (
+    FaceLandmarksConnections,
+    drawing_styles,
+    drawing_utils,
+)
 from reachy_mini import ReachyMini
 from scipy.spatial.transform import Rotation as R
+
+from reachy_mini_toolbox.vision import HeadTracker
 
 
 class PoseEstimator:
@@ -33,14 +39,10 @@ class PoseEstimator:
         """
         h, w, _ = image.shape
 
-        left_eye = np.array(
-            (face_landmarks.landmark[33].x, face_landmarks.landmark[33].y)
-        )
+        left_eye = np.array((face_landmarks[33].x, face_landmarks[33].y))
         left_eye = left_eye * 2 - 1
 
-        right_eye = np.array(
-            (face_landmarks.landmark[263].x, face_landmarks.landmark[263].y)
-        )
+        right_eye = np.array((face_landmarks[263].x, face_landmarks[263].y))
         right_eye = right_eye * 2 - 1
 
         eye_center = np.mean([left_eye, right_eye], axis=0)
@@ -70,11 +72,7 @@ class PoseEstimator:
 
 def main(draw=True):
     """Run the Reachy Mini face tracking example."""
-    face_mesh = mp.solutions.face_mesh.FaceMesh(
-        min_detection_confidence=0.5,
-        min_tracking_confidence=0.5,
-        max_num_faces=1,
-    )
+    head_tracker = HeadTracker()
     pose_estimator = PoseEstimator()
 
     with ReachyMini() as reachy_mini:
@@ -86,17 +84,15 @@ def main(draw=True):
                     print("Failed to capture image")
                     continue
 
-                results = face_mesh.process(img)
-                if results.multi_face_landmarks:
-                    face_landmarks = results.multi_face_landmarks[0]
-
+                face_landmarks = head_tracker.get_face_landmarks(img)
+                if face_landmarks is not None:
                     if draw:
-                        mp.solutions.drawing_utils.draw_landmarks(
+                        drawing_utils.draw_landmarks(
                             image=img,
                             landmark_list=face_landmarks,
-                            connections=mp.solutions.face_mesh.FACEMESH_CONTOURS,
+                            connections=FaceLandmarksConnections.FACE_LANDMARKS_CONTOURS,
                             landmark_drawing_spec=None,
-                            connection_drawing_spec=mp.solutions.drawing_styles.get_default_face_mesh_contours_style(),
+                            connection_drawing_spec=drawing_styles.get_default_face_mesh_contours_style(),
                         )
                     pose = pose_estimator.predict(face_landmarks, img)
                     reachy_mini.set_target(head=pose, antennas=[0, 0])
