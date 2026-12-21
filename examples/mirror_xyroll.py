@@ -3,17 +3,12 @@
 When running this example, the Reachy Mini will track your face and react to your head movements.
 It will look at the center of your face and adjust its head and antennas accordingly.
 
-This example uses MediaPipe to detect face landmarks and estimate the head pose.
+This example uses the toolbox HeadTracker to detect face landmarks and estimate the head pose.
 The estimated pose is then used to control the Reachy Mini's head and antennas.
 """
 
 import cv2 as cv
 import numpy as np
-from mediapipe.tasks.python.vision import (
-    FaceLandmarksConnections,
-    drawing_styles,
-    drawing_utils,
-)
 from reachy_mini import ReachyMini
 from scipy.spatial.transform import Rotation as R
 
@@ -21,13 +16,13 @@ from reachy_mini_toolbox.vision import HeadTracker
 
 
 class PoseEstimator:
-    """Estimate the head pose from face landmarks detected by MediaPipe."""
+    """Estimate the head pose from face landmarks."""
 
     def predict(self, face_landmarks, image, max_x=0.1, max_y=0.1):
         """Estimate the head pose from face landmarks.
 
         Args:
-            face_landmarks: The face landmarks detected by MediaPipe.
+            face_landmarks: The face landmarks detected by the HeadTracker.
             image: The input image from which the landmarks were detected.
             max_x: Maximum x-coordinate for the head pose.
             max_y: Maximum y-coordinate for the head pose.
@@ -87,13 +82,10 @@ def main(draw=True):
                 face_landmarks = head_tracker.get_face_landmarks(img)
                 if face_landmarks is not None:
                     if draw:
-                        drawing_utils.draw_landmarks(
-                            image=img,
-                            landmark_list=face_landmarks,
-                            connections=FaceLandmarksConnections.FACE_LANDMARKS_CONTOURS,
-                            landmark_drawing_spec=None,
-                            connection_drawing_spec=drawing_styles.get_default_face_mesh_contours_style(),
-                        )
+                        h, w, _ = img.shape
+                        for landmark in face_landmarks:
+                            x, y, _ = pose_estimator.get_landmark_coords(landmark, h, w)
+                            cv.circle(img, (x, y), 1, (0, 255, 0), -1)
                     pose = pose_estimator.predict(face_landmarks, img)
                     reachy_mini.set_target(head=pose, antennas=[0, 0])
 

@@ -1,27 +1,32 @@
-"""Head Tracker using the MediaPipe Face Landmarker to estimate head pose."""
+"""Head Tracker estimating the eye center and head roll from face landmarks.
 
-try:
-    import mediapipe as mp
-    from mediapipe.tasks.python import BaseOptions
-    from mediapipe.tasks.python.vision import (
-        FaceLandmarker,
-        FaceLandmarkerOptions,
-        RunningMode,
-    )
-except ImportError as e:
-    raise ImportError(
-        "mediapipe is not installed. Install it using "
-        "'pip install reachy_mini_toolbox[vision]'."
-    ) from e
+A face is found with the YuNet face detector, then the MediaPipe face landmark
+model (the lite 468-point face mesh) refines it on a crop rotated so the eyes
+are level. While the face stays in view, the crop of the next frame comes from
+the current landmarks, as in MediaPipe, so the detector only runs when the face
+is lost. Both models run on the CPU with onnxruntime and OpenCV.
+"""
 
 import numpy as np
 
-from reachy_mini_toolbox.vision._clock import FrameClock
 from reachy_mini_toolbox.vision._models import get_model_path
+from reachy_mini_toolbox.vision._onnx import (
+    crop_rect,
+    cv2,
+    make_session,
+    rect_around,
+    to_landmarks,
+)
 
-# Outer eye corners in the 478 MediaPipe face landmarks.
+# Outer eye corners in the MediaPipe face mesh landmarks.
 LEFT_EYE = 33
 RIGHT_EYE = 263
+
+_LANDMARK_INPUT_SIZE = 192
+_DETECTION_WIDTH = 320  # YuNet runs on a copy of the frame downscaled to this width
+_DETECTION_SCORE = 0.6
+_YUNET_STRIDES = (8, 16, 32)
+_FACE_SCALE = 1.5  # crop size relative to the face, as in MediaPipe
 
 
 def _landmark(face_landmarks, index):
@@ -32,47 +37,127 @@ def _landmark(face_landmarks, index):
 
 
 class HeadTracker:
-    """Head Tracker using the MediaPipe Face Landmarker to estimate head pose."""
+    """Head Tracker estimating the eye center and head roll from face landmarks."""
 
-    def __init__(self, model_path=None, tracking=True):
+    def __init__(self, tracking=True, num_threads=1, presence_threshold=0.5):
         """Initialize the Head Tracker.
 
+        Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
+
         Args:
-            model_path: Optional path to a ``face_landmarker.task`` file. By
-                default the model is downloaded once and cached.
-            tracking: Track the face across consecutive frames (MediaPipe VIDEO
-                mode): steadier landmarks, fewer lost faces and less CPU than
-                detecting the face in every frame. Set to False when images are
-                unrelated stills.
+            tracking: Follow the face from one frame to the next instead of
+                detecting it in every frame: steadier landmarks, fewer lost
+                faces and less CPU. Set to False when images are unrelated
+                stills.
+            num_threads: CPU threads for each model. 1 is the cheapest
+                in total CPU; 0 uses all cores for lower latency.
+            presence_threshold: Minimum face presence score of the landmark
+                model, below which the face is considered lost.
 
         """
-        self._clock = FrameClock() if tracking else None
-        self.face_mesh = FaceLandmarker.create_from_options(
-            FaceLandmarkerOptions(
-                base_options=BaseOptions(
-                    model_asset_path=model_path
-                    or get_model_path("face_landmarker.task")
-                ),
-                running_mode=RunningMode.VIDEO if tracking else RunningMode.IMAGE,
-                num_faces=1,
-                min_face_detection_confidence=0.05,
-                min_tracking_confidence=0.5,
+        self.tracking = tracking
+        self.presence_threshold = presence_threshold
+        self._detector = make_session(
+            get_model_path("face_detection_yunet_2026may.onnx"), num_threads
+        )
+        self._session = make_session(get_model_path("face_landmark.onnx"), num_threads)
+        self._input_name = self._session.get_inputs()[0].name
+        self._rect = None  # crop of the next frame while tracking
+
+    def _detect(self, img):
+        """Return the crop rect of the most confident face found by YuNet, or None."""
+        h, w = img.shape[:2]
+        scale = _DETECTION_WIDTH / w
+        nh = max(1, round(h * scale))
+        # YuNet needs both sides to be multiples of its largest stride: pad.
+        padded = np.zeros((-(-nh // 32) * 32, _DETECTION_WIDTH, 3), np.float32)
+        padded[:nh] = cv2.resize(
+            img, (_DETECTION_WIDTH, nh), interpolation=cv2.INTER_AREA
+        )
+        outputs = dict(
+            zip(
+                (o.name for o in self._detector.get_outputs()),
+                self._detector.run(None, {"input": padded.transpose(2, 0, 1)[None]}),
             )
         )
 
-    def get_face_landmarks(self, img):
-        """Return the 478 landmarks of the first detected face in an RGB image, or None."""
-        image = mp.Image(
-            image_format=mp.ImageFormat.SRGB,
-            data=np.ascontiguousarray(img, dtype=np.uint8),
+        best_score, best = _DETECTION_SCORE, None
+        for stride in _YUNET_STRIDES:
+            # The score is the geometric mean of the class and objectness heads.
+            score = np.sqrt(
+                np.clip(outputs[f"cls_{stride}"][0, :, 0], 0, 1)
+                * np.clip(outputs[f"obj_{stride}"][0, :, 0], 0, 1)
+            )
+            i = int(np.argmax(score))
+            if score[i] >= best_score:
+                cols = _DETECTION_WIDTH // stride
+                cell = np.array([i % cols, i // cols], np.float32)
+                box = outputs[f"bbox_{stride}"][0, i]
+                eyes = outputs[f"kps_{stride}"][0, i, :4].reshape(2, 2)
+                best_score = score[i]
+                best = (
+                    (cell + box[:2]) * stride,  # box center
+                    np.exp(box[2:]) * stride,  # box size
+                    (cell + eyes) * stride,  # eye in the image left, then right
+                )
+        if best is None:
+            return None
+        center, size, eyes = (v / scale for v in best)
+        angle = np.arctan2(eyes[1, 1] - eyes[0, 1], eyes[1, 0] - eyes[0, 0])
+        return (center[0], center[1], size.max() * _FACE_SCALE, angle)
+
+    def _landmarks(self, img, rect):
+        """Run the landmark model on ``rect``: (468, 3) pixel points and presence score."""
+        crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE)
+        crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+        points, presence = self._session.run(
+            None, {self._input_name: crop[None].astype(np.float32) / 255.0}
         )
-        if self._clock is not None:
-            results = self.face_mesh.detect_for_video(image, self._clock.next())
-        else:
-            results = self.face_mesh.detect(image)
-        if results.face_landmarks:
-            return results.face_landmarks[0]
-        return None
+        points = points.reshape(-1, 3)
+        xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
+        z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE)
+        presence = 1.0 / (1.0 + np.exp(-float(np.ravel(presence)[0])))
+        return np.c_[xy, z], presence
+
+    @staticmethod
+    def _rect_from_landmarks(points):
+        """Return the crop rect around face landmarks, rotated so the eyes are level."""
+        eyes = points[RIGHT_EYE, :2] - points[LEFT_EYE, :2]
+        angle = np.arctan2(eyes[1], eyes[0])
+        return rect_around(points[:, :2], angle, _FACE_SCALE)
+
+    def _face_points(self, img):
+        """Return the (468, 3) pixel landmarks of the tracked face, or None."""
+        tracked = self.tracking and self._rect is not None
+        rect = self._rect if tracked else self._detect(img)
+        self._rect = None
+        if rect is None:
+            return None
+        points, presence = self._landmarks(img, rect)
+        if presence < self.presence_threshold:
+            # Lost the tracked face: look for it again in this frame.
+            return self._face_points(img) if tracked else None
+        if not tracked:
+            # The detector's crop is coarse (its eye keypoints underestimate the
+            # head roll): run the landmarks once more on the crop they give.
+            refined, presence = self._landmarks(img, self._rect_from_landmarks(points))
+            if presence >= self.presence_threshold:
+                points = refined
+        if self.tracking:
+            self._rect = self._rect_from_landmarks(points)
+        return points
+
+    def get_face_landmarks(self, img):
+        """Return the 468 landmarks of the face in a BGR camera frame, or None.
+
+        Each landmark has ``x`` and ``y`` normalized to [0, 1] in the image,
+        with the MediaPipe face mesh numbering.
+        """
+        points = self._face_points(img)
+        if points is None:
+            return None
+        h, w = img.shape[:2]
+        return to_landmarks(points, w, h)
 
     def get_eyes(self, img):
         """Get the coordinates of the eyes from the image."""

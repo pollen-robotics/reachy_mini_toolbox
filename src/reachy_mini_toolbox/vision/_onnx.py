@@ -1,0 +1,89 @@
+"""Shared helpers for the ONNX trackers: inference sessions, landmarks and rotated crops."""
+
+from typing import NamedTuple
+
+import numpy as np
+
+try:
+    import cv2
+    import onnxruntime as ort
+except ImportError as e:
+    raise ImportError(
+        "The vision tools need onnxruntime and OpenCV. Install them using "
+        "'pip install reachy_mini_toolbox[vision]'."
+    ) from e
+
+
+class Landmark(NamedTuple):
+    """One landmark, with ``x`` and ``y`` normalized to [0, 1] in the image."""
+
+    x: float
+    y: float
+    z: float
+
+
+def make_session(path, num_threads=1):
+    """Create a CPU onnxruntime session.
+
+    ``num_threads=1`` keeps a tracker on a single core, which is the cheapest in
+    total CPU and leaves the other cores to the robot. ``0`` lets onnxruntime
+    use all cores, for lower latency at a higher total CPU cost.
+    """
+    options = ort.SessionOptions()
+    if num_threads:
+        options.intra_op_num_threads = num_threads
+        options.inter_op_num_threads = 1
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return ort.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+
+
+def normalize_angle(angle):
+    """Wrap an angle in radians to [-pi, pi)."""
+    return angle - 2 * np.pi * np.floor((angle + np.pi) / (2 * np.pi))
+
+
+def rotation(angle):
+    """Return the 2D rotation matrix of ``angle`` radians (image axes, y down)."""
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array([[c, -s], [s, c]])
+
+
+def crop_rect(image, rect, size):
+    """Crop a rotated square from ``image`` into a ``size`` x ``size`` image.
+
+    ``rect`` is ``(cx, cy, side, angle)`` in pixels and radians: the crop's x
+    axis points along ``angle`` in the image. Returns the crop and the 2x3
+    affine transform mapping crop pixels back to image pixels.
+    """
+    cx, cy, side, angle = rect
+    to_image = np.empty((2, 3))
+    to_image[:, :2] = rotation(angle) * (side / size)
+    to_image[:, 2] = (cx, cy) - to_image[:, :2] @ (size / 2, size / 2)
+    crop = cv2.warpAffine(
+        image,
+        cv2.invertAffineTransform(to_image),
+        (size, size),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=(0, 0, 0),
+    )
+    return crop, to_image
+
+
+def rect_around(points, angle, scale, shift_y=0.0):
+    """Return the square ``rect`` around ``points``, aligned with ``angle``.
+
+    The box is enlarged ``scale`` times and moved by ``shift_y`` times its
+    height along its own y axis, like MediaPipe's rect transformations.
+    """
+    center = (points.min(axis=0) + points.max(axis=0)) / 2
+    local = (points - center) @ rotation(angle)  # points in the rect's frame
+    lo, hi = local.min(axis=0), local.max(axis=0)
+    width, height = hi - lo
+    center = center + rotation(angle) @ ((lo + hi) / 2 + (0.0, shift_y * height))
+    return (center[0], center[1], max(width, height) * scale, angle)
+
+
+def to_landmarks(points, width, height):
+    """Convert (N, 3) pixel points to a list of normalized ``Landmark``."""
+    return [Landmark(x / width, y / height, z / width) for x, y, z in points]
