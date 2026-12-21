@@ -42,6 +42,29 @@ class HandTracker:
             )
         )
 
+    def get_hands_landmarks(self, img):
+        """Get the 21 MediaPipe landmarks of each hand in the image.
+
+        The image is mirrored horizontally before detection, like in
+        ``get_hands_positions``, so landmark coordinates are in [0, 1] in the
+        mirrored image.
+
+        Args:
+            img: BGR image.
+
+        Returns:
+            A list with one list of 21 landmarks per hand, or None if no hand is
+            detected.
+
+        """
+        img = cv2.flip(img, 1)
+        rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+
+        results = self.hands.detect(
+            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        )
+        return results.hand_landmarks or None
+
     def get_hands_positions(self, img):
         """Get the positions of the hands in the image.
 
@@ -52,15 +75,10 @@ class HandTracker:
             A list of palm centers normalized to [-1, 1], or None if no hand is detected.
 
         """
-        img = cv2.flip(img, 1)
-        rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-
-        results = self.hands.detect(
-            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        )
-        if results.hand_landmarks:
+        hands_landmarks = self.get_hands_landmarks(img)
+        if hands_landmarks:
             palm_centers = []
-            for landmarks in results.hand_landmarks:
+            for landmarks in hands_landmarks:
                 middle_finger_pip_landmark = landmarks[MIDDLE_FINGER_PIP]
                 palm_center = np.array(
                     [middle_finger_pip_landmark.x, middle_finger_pip_landmark.y]
