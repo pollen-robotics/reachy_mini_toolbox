@@ -109,6 +109,16 @@ class HandTracker:
         self._frames_since_detection = 0
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
+    @property
+    def frame_time(self):
+        """When the frame behind the latest result was given, or None.
+
+        In ``time.monotonic()`` seconds. It changes only when the models ran on a
+        new frame, so it tells a new result from a repeated one (with
+        ``max_rate`` or ``background``). ``HeadFollower`` uses it.
+        """
+        return self._scheduler.frame_time
+
     def close(self):
         """Stop the background thread, if any."""
         self._scheduler.close()
