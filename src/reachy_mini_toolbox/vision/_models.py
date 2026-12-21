@@ -22,12 +22,12 @@ _REMOTE_MODELS = {
     # model card for how, and how they compare with the float models.
     "palm_detection_lite_int8.onnx": (
         "https://huggingface.co/pollen-robotics/hand_tracking_mediapipe_lite_int8/resolve/"
-        "0c4cec6083d72e47926bf64d9fbfad40da9b5fe4/palm_detection_lite_int8.onnx",
-        "ea15ca98489709ed235fe875bc2633a4ddfc097fa3b09e9736d9b7fd3baacabb",
+        "d1db1940f894e7fe840406a144e6e8d3528d823a/palm_detection_lite_int8.onnx",
+        "74679a4a442e5fdf657a748e9e5e65b84218319ba0d76cfbec677c0c599b8ad4",
     ),
     "hand_landmark_lite_int8.onnx": (
         "https://huggingface.co/pollen-robotics/hand_tracking_mediapipe_lite_int8/resolve/"
-        "0c4cec6083d72e47926bf64d9fbfad40da9b5fe4/hand_landmark_lite_int8.onnx",
+        "d1db1940f894e7fe840406a144e6e8d3528d823a/hand_landmark_lite_int8.onnx",
         "056c8061be477421c85f8ef8d993809e03bd5b7b9c6fd0036ca5b30be6acab8e",
     ),
 }
@@ -55,11 +55,12 @@ def get_model_path(name: str) -> str:
             f"{sorted(_BUNDLED_MODELS | set(_REMOTE_MODELS))}"
         )
 
+    url, sha256 = _REMOTE_MODELS[name]
     path = _cache_dir() / name
-    if path.is_file():
+    # A cached file from another revision of the model is downloaded again.
+    if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256:
         return str(path)
 
-    url, sha256 = _REMOTE_MODELS[name]
     path.parent.mkdir(parents=True, exist_ok=True)
     # Download to a temporary file first so an interrupted download never
     # leaves a truncated model in the cache.

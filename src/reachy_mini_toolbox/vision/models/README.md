@@ -27,5 +27,6 @@ revision and checked by SHA-256 (see `../_models.py`):
 
 The two hand models are int8 versions of the OpenCV Zoo's ONNX conversions
 (`opencv/palm_detection_mediapipe`, `opencv/handpose_estimation_mediapipe`), quantized by
-Pollen Robotics: about twice as fast on a Raspberry Pi CM4, with the same results. The
-model card on the Hub says how they were made and how they compare with the float models.
+Pollen Robotics with public calibration data only: about twice as fast on a Raspberry Pi
+CM4, with nearly the same results. The model card on the Hub says how they were made and
+how they compare with the float models, and the repository's `scripts/` rebuilds them.
