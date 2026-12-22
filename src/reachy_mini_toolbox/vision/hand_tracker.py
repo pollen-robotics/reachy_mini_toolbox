@@ -1,11 +1,4 @@
-"""Hand Tracker detecting hands and their 21 landmarks in camera frames.
-
-This is the MediaPipe hand pipeline with its lite models: a palm detector
-finds hands, then the hand landmark model runs on a crop rotated so the hand
-points up. While a hand stays in view, the crop of the next frame comes from
-the current landmarks, so the palm detector only runs when hands are missing.
-Both models run on the CPU with onnxruntime and OpenCV.
-"""
+"""Hand tracking with MediaPipe's lite palm and hand landmark models, on ONNX Runtime."""
 
 import time
 from enum import IntEnum
@@ -20,10 +13,12 @@ from reachy_mini_toolbox.vision._utils import (
     crop_rect,
     cv2,
     make_session,
-    normalize_angle,
+    model_input,
     rect_around,
     rotation,
+    sigmoid,
     to_landmarks,
+    upright_angle,
 )
 
 
@@ -92,13 +87,6 @@ def _palm_anchors():
 def _off_center(crop, found, tolerance=0.1):
     """Tell whether ``found`` is off the center of ``crop`` by more than ``tolerance`` of its size."""
     return np.hypot(found[0] - crop[0], found[1] - crop[1]) > tolerance * crop[2]
-
-
-def _hand_angle(base, tip):
-    """Return the rotation that makes the ``base`` -> ``tip`` direction point up."""
-    return normalize_angle(
-        np.pi / 2 - np.arctan2(-(tip[1] - base[1]), tip[0] - base[0])
-    )
 
 
 class HandTracker:
@@ -191,11 +179,8 @@ class HandTracker:
         padded[top : top + nh, left : left + nw] = cv2.resize(
             img, (nw, nh), interpolation=cv2.INTER_AREA
         )
-        padded = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
-        regressors, logits = self._palm.run(
-            None, {"input_1": padded[None].astype(np.float32) / 255.0}
-        )
-        scores = 1.0 / (1.0 + np.exp(-np.clip(logits[0, :, 0], -100, 100)))
+        regressors, logits = self._palm.run(None, {"input_1": model_input(padded)})
+        scores = sigmoid(logits[0, :, 0])
         keep = np.flatnonzero(scores >= _PALM_SCORE)
         if len(keep) == 0:
             return []
@@ -216,7 +201,7 @@ class HandTracker:
 
         rects = []
         for i in np.ravel(selected):
-            angle = _hand_angle(keypoints[i, 0], keypoints[i, 2])
+            angle = upright_angle(keypoints[i, 0], keypoints[i, 2])
             width, height = sizes[i]
             shift = np.array(
                 [0.5 * height * np.sin(angle), -0.5 * height * np.cos(angle)]
@@ -228,9 +213,8 @@ class HandTracker:
     def _landmarks(self, img, rect):
         """Run the landmark model on ``rect``: a ``_Hand`` and the presence score."""
         crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE)
-        crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
         points, presence, handedness, world = self._hand.run(
-            None, {"input_1": crop[None].astype(np.float32) / 255.0}
+            None, {"input_1": model_input(crop)}
         )
         points = points.reshape(21, 3)
         xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
@@ -248,7 +232,7 @@ class HandTracker:
         middle = (
             (xy[INDEX_FINGER_MCP] + xy[RING_FINGER_MCP]) / 2 + xy[MIDDLE_FINGER_MCP]
         ) / 2
-        angle = _hand_angle(xy[WRIST], middle)
+        angle = upright_angle(xy[WRIST], middle)
         return rect_around(xy[_TRACKING_LANDMARKS], angle, 2.0, shift_y=-0.1)
 
     @staticmethod

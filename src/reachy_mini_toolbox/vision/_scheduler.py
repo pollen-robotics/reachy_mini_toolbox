@@ -5,18 +5,10 @@ import time
 
 
 class FrameScheduler:
-    """Decide when a tracker runs its models, and keep its latest result.
+    """Run ``process(frame)`` and return its latest result.
 
-    ``process(frame)`` runs the models on one frame. Calling the scheduler with
-    a frame returns the latest result:
-
-    - by default, ``process`` runs on every frame;
-    - with ``max_rate``, it runs at most ``max_rate`` times per second, and the
-      calls in between return the previous result;
-    - with ``background``, it runs in a thread on the latest frame given, and
-      calls return immediately with the latest result (``None`` until the
-      first frame is processed). The thread processes as often as the models
-      allow, or ``max_rate`` times per second.
+    It runs on every call by default, at most ``max_rate`` times per second, or with
+    ``background`` in a thread on the latest frame (calls then never wait).
     """
 
     def __init__(self, process, max_rate=None, background=False):
