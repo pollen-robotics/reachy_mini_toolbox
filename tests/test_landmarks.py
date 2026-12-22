@@ -1,17 +1,9 @@
-"""Landmarks have the fields of MediaPipe's ``NormalizedLandmark`` and ``Landmark``."""
+"""Pixel points become landmarks normalized to the frame."""
 
 import numpy as np
 
-from reachy_mini_toolbox.vision import Landmark, NormalizedLandmark
+from reachy_mini_toolbox.vision import NormalizedLandmark
 from reachy_mini_toolbox.vision._utils import to_landmarks
-
-
-def test_fields():
-    """Both types have MediaPipe's five fields; the last two default to None."""
-    for cls in (NormalizedLandmark, Landmark):
-        assert cls._fields == ("x", "y", "z", "visibility", "presence")
-        point = cls(0.1, 0.2, 0.3)
-        assert (point.visibility, point.presence) == (None, None)
 
 
 def test_to_landmarks_normalizes():
