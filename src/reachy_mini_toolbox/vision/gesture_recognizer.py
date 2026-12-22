@@ -85,7 +85,7 @@ class GestureRecognizer(HandTracker):
     ):
         """Initialize the Gesture Recognizer.
 
-        Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
+        Models are downloaded once from the Hugging Face Hub and cached.
 
         Args:
             num_hands: Maximum number of hands to recognize, as in MediaPipe.
