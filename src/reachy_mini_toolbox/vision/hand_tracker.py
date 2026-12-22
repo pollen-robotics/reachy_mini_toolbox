@@ -76,7 +76,7 @@ _PALM_SCORE = 0.5
 _PALM_NMS = 0.3
 # Landmarks used to place the crop of the next frame (MediaPipe's partial hand).
 _TRACKING_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
-# While fewer hands than ``nb_hands`` are tracked, look for new ones this often.
+# While fewer hands than ``num_hands`` are tracked, look for new ones this often.
 _REDETECT_EVERY = 10
 # While no hand is tracked, the palm detector runs at most this many times per
 # second: an empty view then costs about a quarter of a CM4 core, instead of a
@@ -120,13 +120,15 @@ class HandTracker:
         num_threads=1,
         max_rate=None,
         background=False,
+        num_hands=None,
     ):
         """Initialize the Hand Tracker.
 
         Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
 
         Args:
-            nb_hands: Maximum number of hands to detect.
+            nb_hands: Maximum number of hands to detect. Same as ``num_hands``,
+                kept for backward compatibility.
             model_complexity: Kept for backward compatibility and ignored: the
                 tracker always uses MediaPipe's lite hand models.
             tracking: Follow hands from one frame to the next instead of
@@ -142,9 +144,11 @@ class HandTracker:
                 frame given, so calls never wait for them and return the latest
                 result (None until the first frame is processed). Call
                 ``close()`` or use the tracker as a context manager to stop it.
+            num_hands: Maximum number of hands to detect, MediaPipe's name for
+                ``nb_hands``. When given, it is used instead of ``nb_hands``.
 
         """
-        self.nb_hands = nb_hands
+        self.num_hands = nb_hands if num_hands is None else num_hands
         self.tracking = tracking
         self.presence_threshold = 0.5
         self._palm = make_session(
@@ -159,6 +163,15 @@ class HandTracker:
         self._next_search = 0.0
         self._lost_until = 0.0  # end of the grace period after a loss
         self._scheduler = FrameScheduler(self._process, max_rate, background)
+
+    @property
+    def nb_hands(self):
+        """Maximum number of hands to detect, the same as ``num_hands``."""
+        return self.num_hands
+
+    @nb_hands.setter
+    def nb_hands(self, value):
+        self.num_hands = value
 
     def close(self):
         """Stop the background thread, if any."""
@@ -263,14 +276,14 @@ class HandTracker:
         if self.tracking and not tracked and now < self._next_search:
             return []  # no hand in view: wait before running the palm detector again
         if not tracked or (
-            len(tracked) < self.nb_hands
+            len(tracked) < self.num_hands
             and self._frames_since_detection >= _REDETECT_EVERY
         ):
             self._frames_since_detection = 0
             if now >= self._lost_until:
                 self._next_search = now + 1.0 / _SEARCH_RATE
             for rect in self._detect_palms(img):
-                if len(tracked) >= self.nb_hands:
+                if len(tracked) >= self.num_hands:
                     break
                 if not self._overlaps(rect, [r for r, _ in tracked]):
                     tracked.append((rect, None))
