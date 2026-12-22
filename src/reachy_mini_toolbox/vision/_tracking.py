@@ -1,6 +1,6 @@
-"""Detect-then-track loop shared by the hand tracker and the pose landmarker.
+"""Detect-then-track loop shared by the face, hand and pose trackers.
 
-A detector finds objects (hands, people) and gives a crop rect for each. The
+A detector finds objects (faces, hands, people) and gives a crop rect for each. The
 landmark model then runs on each crop, and while an object stays in view, the
 crop of the next frame comes from its landmarks: the detector only runs when
 objects are missing.
@@ -51,12 +51,17 @@ class RoiTracker:
       score;
     - ``_next_rect(found)``: the crop rect of the next frame for that object.
 
+    ``refine_detections`` runs the landmark model a second time on a new
+    object, on the crop given by its first landmarks, for detectors whose crop
+    is too coarse.
+
     ``roi_hold`` keeps the crop of the last frame while the new one differs by
     less than this fraction of its size (and this many radians): landmarks
     then stay steady on a still object, instead of moving with each small
     change of the crop.
     """
 
+    refine_detections = False
     roi_hold = 0.0
 
     def _init_tracking(self):
@@ -92,7 +97,11 @@ class RoiTracker:
             if presence < self.presence_threshold:
                 continue
             next_rect = self._next_rect(found)
-            if previous is not None and _off_center(rect, next_rect):
+            if (
+                self.refine_detections
+                if previous is None
+                else _off_center(rect, next_rect)
+            ):
                 # Landmarks are biased toward the crop center after a fast move.
                 refined, presence = self._landmarks(img, next_rect)
                 if presence >= self.presence_threshold:
