@@ -92,7 +92,8 @@ class HeadTracker:
                 cuts the latency by about a quarter for a few % more CPU; more
                 threads do not help. 0 uses all cores.
             presence_threshold: Minimum face presence score of the landmark
-                model, below which the face is considered lost.
+                model, MediaPipe's ``min_face_presence_confidence``. Below it,
+                the face is considered lost.
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between. Head motion is smooth
                 enough for 10 to 15 runs per second, at a third to a half of
