@@ -48,8 +48,8 @@ class LandmarkList(list):
 def make_session(path, num_threads):
     """Create a CPU onnxruntime session.
 
-    ``num_threads=1`` is the cheapest in total CPU. ``0`` lets onnxruntime use
-    all cores.
+    ``num_threads`` 1 is the cheapest in total CPU; 0 lets onnxruntime use all
+    cores.
     """
     options = ort.SessionOptions()
     if num_threads:
