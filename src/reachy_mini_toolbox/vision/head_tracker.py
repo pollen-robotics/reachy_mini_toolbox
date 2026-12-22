@@ -31,16 +31,14 @@ _YUNET_STRIDES = (8, 16, 32)
 _FACE_SCALE = 1.5  # crop size relative to the face, as in MediaPipe
 
 
-def _off_center(crop, found, tolerance=0.1):
-    """Tell whether the face ``found`` is off the center of ``crop`` by more than ``tolerance`` of its size."""
-    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > tolerance * crop[2]
+def _off_center(crop, found):
+    """Tell whether the face ``found`` is off the center of ``crop`` by more than 10% of its size."""
+    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > 0.1 * crop[2]
 
 
 def _landmark(face_landmarks, index):
-    """Return one landmark from either a landmark list or a legacy landmark proto."""
-    if hasattr(face_landmarks, "landmark"):
-        return face_landmarks.landmark[index]
-    return face_landmarks[index]
+    """Return one landmark from a landmark list or a MediaPipe landmark proto."""
+    return getattr(face_landmarks, "landmark", face_landmarks)[index]
 
 
 def _roll(left_eye, right_eye, width, height):

@@ -45,7 +45,7 @@ class LandmarkList(list):
         return self
 
 
-def make_session(path, num_threads=1):
+def make_session(path, num_threads):
     """Create a CPU onnxruntime session.
 
     ``num_threads=1`` is the cheapest in total CPU. ``0`` lets onnxruntime use
@@ -62,7 +62,7 @@ def make_session(path, num_threads=1):
 class LiteRTModel:
     """A TFLite model run with LiteRT: called with its inputs, returns its outputs."""
 
-    def __init__(self, path, num_threads=1):
+    def __init__(self, path, num_threads):
         """Load the model at ``path`` with ``num_threads`` CPU threads (0 for all cores)."""
         try:
             from ai_edge_litert.interpreter import Interpreter

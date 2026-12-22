@@ -84,9 +84,9 @@ def _palm_anchors():
     return np.concatenate(anchors)
 
 
-def _off_center(crop, found, tolerance=0.1):
-    """Tell whether ``found`` is off the center of ``crop`` by more than ``tolerance`` of its size."""
-    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > tolerance * crop[2]
+def _off_center(crop, found):
+    """Tell whether ``found`` is off the center of ``crop`` by more than 10% of its size."""
+    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > 0.1 * crop[2]
 
 
 class HandTracker:
@@ -147,15 +147,6 @@ class HandTracker:
         self._next_search = 0.0
         self._lost_until = 0.0  # end of the grace period after a loss
         self._scheduler = FrameScheduler(self._process, max_rate, background)
-
-    @property
-    def nb_hands(self):
-        """Maximum number of hands to detect, the same as ``num_hands``."""
-        return self.num_hands
-
-    @nb_hands.setter
-    def nb_hands(self, value):
-        self.num_hands = value
 
     def close(self):
         """Stop the background thread, if any."""
