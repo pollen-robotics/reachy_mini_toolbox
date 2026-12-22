@@ -18,8 +18,10 @@ import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
 from reachy_mini_toolbox.vision._onnx import (
+    Landmark,
     LandmarkList,
     LiteRTModel,
+    NormalizedLandmark,
     crop_rect,
     cv2,
     normalize_angle,
@@ -84,20 +86,6 @@ class PoseLandmark(IntEnum):
     RIGHT_FOOT_INDEX = 32
 
 
-class PoseLandmarkPoint(NamedTuple):
-    """One pose landmark, with the fields of MediaPipe's landmarks.
-
-    ``visibility`` is the probability that the point is in view and not hidden,
-    ``presence`` the probability that it is in the frame.
-    """
-
-    x: float
-    y: float
-    z: float
-    visibility: float
-    presence: float
-
-
 class PoseLandmarkerResult(NamedTuple):
     """The people in a frame, with the fields of MediaPipe's result.
 
@@ -107,8 +95,8 @@ class PoseLandmarkerResult(NamedTuple):
     ``segmentation_masks`` is always None, as in MediaPipe by default.
     """
 
-    pose_landmarks: List[List[PoseLandmarkPoint]]
-    pose_world_landmarks: List[List[PoseLandmarkPoint]]
+    pose_landmarks: List[List[NormalizedLandmark]]
+    pose_world_landmarks: List[List[Landmark]]
     segmentation_masks: Optional[list] = None
 
 
@@ -224,6 +212,7 @@ class PoseLandmarker(RoiTracker):
         num_poses=1,
         tracking=True,
         num_threads=2,
+        presence_threshold=0.5,
         max_rate=None,
         background=False,
     ):
@@ -240,6 +229,9 @@ class PoseLandmarker(RoiTracker):
                 tracking one person at 10 fps, 1 takes about 71 ms per frame
                 and 19% of the CPU, 2 about 49 ms and 23%. With 2, two people
                 are still tracked at about 10 fps. 0 uses all cores.
+            presence_threshold: Minimum pose presence score of the landmark
+                model, MediaPipe's ``min_pose_presence_confidence``. Below it,
+                the person is dropped.
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between.
             background: Run the models in a background thread on the latest
@@ -250,7 +242,7 @@ class PoseLandmarker(RoiTracker):
         """
         self.max_objects = num_poses
         self.tracking = tracking
-        self.presence_threshold = 0.5  # MediaPipe's min_pose_presence_confidence
+        self.presence_threshold = presence_threshold
         self._detector = LiteRTModel(
             get_model_path("pose_detector.tflite"), num_threads
         )
@@ -369,7 +361,7 @@ class PoseLandmarker(RoiTracker):
         for pose in poses:
             p = pose.points[:_NUM_LANDMARKS]
             person = LandmarkList(
-                PoseLandmarkPoint(x / w, y / h, z / w, v, pr)
+                NormalizedLandmark(x / w, y / h, z / w, v, pr)
                 for x, y, z, v, pr in p.tolist()
             )
             person.image_size = (w, h)
@@ -377,7 +369,7 @@ class PoseLandmarker(RoiTracker):
             # MediaPipe copies visibility and presence to the world landmarks.
             world.append(
                 LandmarkList(
-                    PoseLandmarkPoint(x, y, z, v, pr)
+                    Landmark(x, y, z, v, pr)
                     for (x, y, z), (v, pr) in zip(
                         pose.world.tolist(), p[:, 3:5].tolist()
                     )

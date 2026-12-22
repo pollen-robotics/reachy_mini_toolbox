@@ -177,3 +177,27 @@ def test_heatmap_refines_landmarks():
     pose, _ = _landmarker(model)._landmarks(img, rect)
     cells = np.floor(model.raw[:, :2] / 4) * 4  # heatmap cells, 4 crop pixels each
     assert pose.points[:, :2] == pytest.approx(cells, abs=0.05)
+
+
+def test_arguments_and_result_types(monkeypatch):
+    """presence_threshold is an argument; results use MediaPipe's landmark types."""
+    from reachy_mini_toolbox.vision import Landmark, NormalizedLandmark
+    from reachy_mini_toolbox.vision import pose_landmarker as module
+
+    monkeypatch.setattr(module, "get_model_path", lambda name: name)
+    monkeypatch.setattr(module, "LiteRTModel", lambda path, threads: None)
+    monkeypatch.setattr(module.PoseLandmarker, "_load_landmarker", lambda *args: None)
+    assert module.PoseLandmarker().presence_threshold == 0.5
+    landmarker = module.PoseLandmarker(num_poses=2, presence_threshold=0.7)
+    assert (landmarker.max_objects, landmarker.presence_threshold) == (2, 0.7)
+
+    points = np.c_[np.full((39, 3), 64.0), np.full((39, 2), 0.9)]
+    pose = module._Pose(points, np.zeros((33, 3)))
+    landmarker._scheduler = lambda img: ([pose], 128, 72)
+    for result in (landmarker.detect(None), landmarker.detect_for_video(None, 0)):
+        point = result.pose_landmarks[0][PoseLandmark.NOSE]
+        assert isinstance(point, NormalizedLandmark)
+        assert point == pytest.approx((0.5, 64 / 72, 0.5, 0.9, 0.9))
+        world = result.pose_world_landmarks[0][0]
+        assert isinstance(world, Landmark)
+        assert (world.visibility, world.presence) == pytest.approx((0.9, 0.9))
