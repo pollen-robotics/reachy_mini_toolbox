@@ -4,6 +4,7 @@ import hashlib
 import os
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 _MODELS_DIR = Path(__file__).parent / "models"
@@ -30,6 +31,25 @@ _REMOTE_MODELS = {
         "d1db1940f894e7fe840406a144e6e8d3528d823a/hand_landmark_lite_int8.onnx",
         "056c8061be477421c85f8ef8d993809e03bd5b7b9c6fd0036ca5b30be6acab8e",
     ),
+    # MediaPipe's pose landmarker lite (Apache-2.0): Google's Hub release, the
+    # same file as MediaPipe's own download. Its two models are taken out of it.
+    "pose_landmarker_lite.task": (
+        "https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite/resolve/"
+        "105f65fd3484e46a25fe517a3722932d4392083c/pose_landmarker_lite.task",
+        "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a",
+    ),
+}
+
+# Models taken out of a downloaded archive: (archive, SHA-256 of the model).
+_ARCHIVED_MODELS = {
+    "pose_detector.tflite": (
+        "pose_landmarker_lite.task",
+        "46837eb883e6ec75b52c5f5ff6a9b78bd35e66c13f95e8c3566c582d146cb1d9",
+    ),
+    "pose_landmarks_detector.tflite": (
+        "pose_landmarker_lite.task",
+        "ad6cfd3c903eb31a4ee788b809e45ecf9fa69923b69b9f3f2d9ae616ff433e58",
+    ),
 }
 
 # Models shipped inside the package (see models/README.md).
@@ -49,20 +69,49 @@ def _cache_dir() -> Path:
     return Path(base)
 
 
+def _is_cached(path: Path, sha256: str) -> bool:
+    """Tell whether ``path`` exists with the SHA-256 ``sha256``."""
+    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256
+
+
+def _extract(name: str) -> str:
+    """Return a local path to the model ``name`` taken out of its archive."""
+    archive, sha256 = _ARCHIVED_MODELS[name]
+    path = _cache_dir() / name
+    if _is_cached(path, sha256):
+        return str(path)
+    with zipfile.ZipFile(get_model_path(archive)) as z:
+        data = z.read(name)
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise RuntimeError(f"Checksum mismatch for {name} taken out of {archive}")
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{name}.")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    return str(path)
+
+
 def get_model_path(name: str) -> str:
     """Return a local path to the model ``name``, downloading it on first use."""
     if name in _BUNDLED_MODELS:
         return str(_MODELS_DIR / name)
+    if name in _ARCHIVED_MODELS:
+        return _extract(name)
     if name not in _REMOTE_MODELS:
         raise ValueError(
             f"Unknown model {name!r}, expected one of "
-            f"{sorted(_BUNDLED_MODELS | set(_REMOTE_MODELS))}"
+            f"{sorted(_BUNDLED_MODELS | set(_ARCHIVED_MODELS) | set(_REMOTE_MODELS))}"
         )
 
     url, sha256 = _REMOTE_MODELS[name]
     path = _cache_dir() / name
     # A cached file from another revision of the model is downloaded again.
-    if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256:
+    if _is_cached(path, sha256):
         return str(path)
 
     path.parent.mkdir(parents=True, exist_ok=True)

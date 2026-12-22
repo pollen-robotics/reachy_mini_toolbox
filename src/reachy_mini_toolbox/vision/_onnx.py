@@ -93,12 +93,13 @@ def rotation(angle):
     return np.array([[c, -s], [s, c]])
 
 
-def crop_rect(image, rect, size):
+def crop_rect(image, rect, size, replicate=False):
     """Crop a rotated square from ``image`` into a ``size`` x ``size`` image.
 
     ``rect`` is ``(cx, cy, side, angle)`` in pixels and radians: the crop's x
-    axis points along ``angle`` in the image. Returns the crop and the 2x3
-    affine transform mapping crop pixels back to image pixels.
+    axis points along ``angle`` in the image. Outside the image, the crop is
+    black, or repeats the image's edge pixels if ``replicate``. Returns the
+    crop and the 2x3 affine transform mapping crop pixels back to image pixels.
     """
     cx, cy, side, angle = rect
     to_image = np.empty((2, 3))
@@ -109,7 +110,7 @@ def crop_rect(image, rect, size):
         cv2.invertAffineTransform(to_image),
         (size, size),
         flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_CONSTANT,
+        borderMode=cv2.BORDER_REPLICATE if replicate else cv2.BORDER_CONSTANT,
         borderValue=(0, 0, 0),
     )
     return crop, to_image

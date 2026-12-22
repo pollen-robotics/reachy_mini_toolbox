@@ -43,3 +43,22 @@ The two hand models are int8 versions of the OpenCV Zoo's ONNX conversions
 Pollen Robotics with public calibration data only: about twice as fast on a Raspberry Pi
 CM4, with nearly the same results. The model card on the Hub says how they were made and
 how they compare with the float models, and the repository's `scripts/` rebuilds them.
+
+## Downloaded pose models
+
+The pose landmarker downloads `pose_landmarker_lite.task`, MediaPipe's pose landmarker lite
+(BlazePose GHUM Lite), on first use, and takes its two models out of it, unchanged. They run with
+LiteRT.
+
+- Source: https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite (revision `105f65f`,
+  SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`), byte-identical to
+  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task.
+- License: Apache License 2.0, Copyright Google LLC. Model card: `Model Card BlazePose GHUM 3D.pdf` in
+  the same repository.
+- `pose_detector.tflite` (SHA-256 `46837eb883e6ec75b52c5f5ff6a9b78bd35e66c13f95e8c3566c582d146cb1d9`):
+  input `[1, 224, 224, 3]` RGB in [-1, 1]; outputs 2254 boxes `[1, 2254, 12]` (box and 4 keypoints)
+  and their scores `[1, 2254, 1]`.
+- `pose_landmarks_detector.tflite` (SHA-256 `ad6cfd3c903eb31a4ee788b809e45ecf9fa69923b69b9f3f2d9ae616ff433e58`):
+  input `[1, 256, 256, 3]` RGB in [0, 1]; outputs 39 landmarks `[1, 195]` (x, y, z, visibility and
+  presence logits), the pose presence `[1, 1]`, a segmentation mask `[1, 256, 256, 1]`, a heatmap
+  `[1, 64, 64, 39]` and world landmarks `[1, 117]`.
