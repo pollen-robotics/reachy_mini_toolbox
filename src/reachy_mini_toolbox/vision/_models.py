@@ -31,8 +31,16 @@ _REMOTE_MODELS = {
         "d1db1940f894e7fe840406a144e6e8d3528d823a/hand_landmark_lite_int8.onnx",
         "056c8061be477421c85f8ef8d993809e03bd5b7b9c6fd0036ca5b30be6acab8e",
     ),
+    # MediaPipe's pose landmark model (lite, Apache-2.0) without its segmentation
+    # branch, by Pollen Robotics: the same landmarks, in less time. See the model
+    # card for how it was made from Google's file.
+    "pose_landmarks_detector_lite_noseg.tflite": (
+        "https://huggingface.co/pollen-robotics/pose_landmarker_lite_noseg/resolve/"
+        "3c4539b2f2b4b94541af342d5de71d27a27b15a7/pose_landmarks_detector_lite_noseg.tflite",
+        "540706e4398777bc907a0c1bee3b777725de310ccfff59c8aa51f1c8b5ec2db7",
+    ),
     # MediaPipe's pose landmarker lite (Apache-2.0): Google's Hub release, the
-    # same file as MediaPipe's own download. Its two models are taken out of it.
+    # same file as MediaPipe's own download. Its pose detector is taken out of it.
     "pose_landmarker_lite.task": (
         "https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite/resolve/"
         "105f65fd3484e46a25fe517a3722932d4392083c/pose_landmarker_lite.task",
@@ -45,10 +53,6 @@ _ARCHIVED_MODELS = {
     "pose_detector.tflite": (
         "pose_landmarker_lite.task",
         "46837eb883e6ec75b52c5f5ff6a9b78bd35e66c13f95e8c3566c582d146cb1d9",
-    ),
-    "pose_landmarks_detector.tflite": (
-        "pose_landmarker_lite.task",
-        "ad6cfd3c903eb31a4ee788b809e45ecf9fa69923b69b9f3f2d9ae616ff433e58",
     ),
 }
 

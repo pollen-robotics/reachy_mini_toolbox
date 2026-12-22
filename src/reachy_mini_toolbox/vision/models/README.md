@@ -46,19 +46,23 @@ how they compare with the float models, and the repository's `scripts/` rebuilds
 
 ## Downloaded pose models
 
-The pose landmarker downloads `pose_landmarker_lite.task`, MediaPipe's pose landmarker lite
-(BlazePose GHUM Lite), on first use, and takes its two models out of it, unchanged. They run with
-LiteRT.
+The pose landmarker downloads two models on first use. Both run with LiteRT.
 
-- Source: https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite (revision `105f65f`,
+- **Pose detector:** `pose_detector.tflite`, taken unchanged out of Google's
+  `pose_landmarker_lite.task` (BlazePose GHUM Lite) from
+  https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite (revision `105f65f`,
   SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`), byte-identical to
   https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task.
-- License: Apache License 2.0, Copyright Google LLC. Model card: `Model Card BlazePose GHUM 3D.pdf` in
-  the same repository.
-- `pose_detector.tflite` (SHA-256 `46837eb883e6ec75b52c5f5ff6a9b78bd35e66c13f95e8c3566c582d146cb1d9`):
-  input `[1, 224, 224, 3]` RGB in [-1, 1]; outputs 2254 boxes `[1, 2254, 12]` (box and 4 keypoints)
-  and their scores `[1, 2254, 1]`.
-- `pose_landmarks_detector.tflite` (SHA-256 `ad6cfd3c903eb31a4ee788b809e45ecf9fa69923b69b9f3f2d9ae616ff433e58`):
-  input `[1, 256, 256, 3]` RGB in [0, 1]; outputs 39 landmarks `[1, 195]` (x, y, z, visibility and
-  presence logits), the pose presence `[1, 1]`, a segmentation mask `[1, 256, 256, 1]`, a heatmap
-  `[1, 64, 64, 39]` and world landmarks `[1, 117]`.
+  SHA-256 `46837eb883e6ec75b52c5f5ff6a9b78bd35e66c13f95e8c3566c582d146cb1d9`. Input
+  `[1, 224, 224, 3]` RGB in [-1, 1]; outputs 2254 boxes `[1, 2254, 12]` (box and 4 keypoints) and
+  their scores `[1, 2254, 1]`.
+- **Pose landmarks:** `pose_landmarks_detector_lite_noseg.tflite` from
+  https://huggingface.co/pollen-robotics/pose_landmarker_lite_noseg (revision `3c4539b`, SHA-256
+  `540706e4398777bc907a0c1bee3b777725de310ccfff59c8aa51f1c8b5ec2db7`): the landmark model of the
+  same task, with its segmentation branch removed by Pollen Robotics. No weights changed, and its
+  other outputs are identical to the original's. The model card gives the script that rebuilds it.
+  Input `[1, 256, 256, 3]` RGB in [0, 1]; outputs 39 landmarks `[1, 195]` (x, y, z, visibility and
+  presence logits), the pose presence `[1, 1]`, a heatmap `[1, 64, 64, 39]` and world landmarks
+  `[1, 117]`.
+- License: Apache License 2.0, Copyright Google LLC. Google's model card: `Model Card BlazePose GHUM
+  3D.pdf` in the litert-community repository.

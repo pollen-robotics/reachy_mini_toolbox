@@ -1,6 +1,7 @@
 """Pose Landmarker detecting people and their 33 body landmarks, like MediaPipe's.
 
-This is MediaPipe's pose landmarker with its lite models (BlazePose GHUM Lite):
+This is MediaPipe's pose landmarker with its lite models (BlazePose GHUM Lite),
+the landmark model without its unused segmentation branch:
 a detector finds people, then the landmark model runs on a crop rotated so the
 body stands up. While a person stays in view, the crop of the next frame comes
 from the current landmarks, so the detector only runs when people are missing.
@@ -235,11 +236,10 @@ class PoseLandmarker(RoiTracker):
             tracking: Follow people from one frame to the next instead of
                 detecting them in every frame: steadier landmarks and much less
                 CPU. Set to False when images are unrelated stills.
-            num_threads: CPU threads for each model. On a Raspberry Pi CM4, 2
-                tracks one person at 10 fps (about 80 ms and 38% of the CPU
-                per frame), and 1 does not keep up (about 100 ms of
-                computation per frame). Each more person tracked adds about
-                65 ms. 0 uses all cores.
+            num_threads: CPU threads for each model. On a Raspberry Pi CM4
+                tracking one person at 10 fps, 1 takes about 71 ms per frame
+                and 19% of the CPU, 2 about 49 ms and 23%. With 2, two people
+                are still tracked at about 10 fps. 0 uses all cores.
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between.
             background: Run the models in a background thread on the latest
@@ -255,7 +255,7 @@ class PoseLandmarker(RoiTracker):
             get_model_path("pose_detector.tflite"), num_threads
         )
         self._load_landmarker(
-            get_model_path("pose_landmarks_detector.tflite"), num_threads
+            get_model_path("pose_landmarks_detector_lite_noseg.tflite"), num_threads
         )
         self._anchors = _detector_anchors()
         self._init_tracking()
