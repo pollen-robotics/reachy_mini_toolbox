@@ -6,10 +6,15 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-_MODELS_DIR = Path(__file__).parent / "models"
-
 # Models fetched from the Hugging Face Hub, pinned by revision and checked by SHA-256.
 _REMOTE_MODELS = {
+    # MediaPipe's lite face landmark model (Apache-2.0), the legacy 468-point face
+    # mesh, unchanged: Google publishes it only outside the Hub.
+    "face_landmark.tflite": (
+        "https://huggingface.co/pollen-robotics/face_landmark_mediapipe_lite/resolve/"
+        "73b6a7f2a22104b14016a3c6ce804844a94b7611/face_landmark.tflite",
+        "1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814",
+    ),
     # YuNet face detector (MIT), dynamic-input export: the same file and revision
     # as reachy_mini's daemon-side face tracking.
     "face_detection_yunet_2026may.onnx": (
@@ -32,9 +37,6 @@ _REMOTE_MODELS = {
     ),
 }
 
-# Models shipped inside the package (see models/README.md).
-_BUNDLED_MODELS = {"face_landmark.tflite"}
-
 
 def _cache_dir() -> Path:
     """Return the directory where downloaded models are cached."""
@@ -47,12 +49,9 @@ def _cache_dir() -> Path:
 
 def get_model_path(name: str) -> str:
     """Return a local path to the model ``name``, downloading it on first use."""
-    if name in _BUNDLED_MODELS:
-        return str(_MODELS_DIR / name)
     if name not in _REMOTE_MODELS:
         raise ValueError(
-            f"Unknown model {name!r}, expected one of "
-            f"{sorted(_BUNDLED_MODELS | set(_REMOTE_MODELS))}"
+            f"Unknown model {name!r}, expected one of {sorted(_REMOTE_MODELS)}"
         )
 
     url, sha256 = _REMOTE_MODELS[name]
