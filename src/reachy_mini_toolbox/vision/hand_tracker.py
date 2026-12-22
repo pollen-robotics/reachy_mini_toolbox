@@ -69,6 +69,9 @@ _REDETECT_EVERY = 10
 # second: an empty view then costs about a quarter of a CM4 core, instead of a
 # whole core, and a hand that comes into view is found within half a second.
 _SEARCH_RATE = 2.0
+# For this long after losing a tracked face or hand, the detector runs on every
+# frame, to catch it again quickly if it only moved fast or was hidden briefly.
+_LOST_GRACE = 0.5  # seconds
 
 
 def _palm_anchors():
@@ -141,6 +144,7 @@ class HandTracker:
         self._tracked = []  # TrackedRect of each hand while tracking
         self._frames_since_detection = 0
         self._next_search = 0.0
+        self._lost_until = 0.0  # end of the grace period after a loss
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
     def close(self):
@@ -245,7 +249,8 @@ class HandTracker:
             and self._frames_since_detection >= _REDETECT_EVERY
         ):
             self._frames_since_detection = 0
-            self._next_search = now + 1.0 / _SEARCH_RATE
+            if now >= self._lost_until:
+                self._next_search = now + 1.0 / _SEARCH_RATE
             for rect in self._detect_palms(img):
                 if len(tracked) >= self.nb_hands:
                     break
@@ -282,6 +287,7 @@ class HandTracker:
             velocity = self._tracked[0].velocity
             self._tracked = []
             self._next_search = 0.0
+            self._lost_until = now + _LOST_GRACE
             hands = self._hands_points(img)
             for t in self._tracked:
                 t.velocity = velocity

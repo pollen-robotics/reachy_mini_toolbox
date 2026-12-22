@@ -36,6 +36,9 @@ _DETECTION_WIDTH = 640
 # empty view then costs about a third of a CM4 core, and a face that comes into
 # view is found within half a second.
 _SEARCH_RATE = 2.0
+# For this long after losing a tracked face or hand, the detector runs on every
+# frame, to catch it again quickly if it only moved fast or was hidden briefly.
+_LOST_GRACE = 0.5  # seconds
 _DETECTION_SCORE = 0.6
 _YUNET_STRIDES = (8, 16, 32)
 _FACE_SCALE = 1.5  # crop size relative to the face, as in MediaPipe
@@ -111,6 +114,7 @@ class HeadTracker:
             get_model_path("face_landmark.tflite"), num_threads
         )
         self._next_search = 0.0
+        self._lost_until = 0.0  # end of the grace period after a loss
         self._tracked = None  # TrackedRect of the face while tracking
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
@@ -196,7 +200,8 @@ class HeadTracker:
         elif self.tracking and now < self._next_search:
             return None  # no face in view: wait before running YuNet again
         else:
-            self._next_search = now + 1.0 / _SEARCH_RATE
+            if now >= self._lost_until:
+                self._next_search = now + 1.0 / _SEARCH_RATE
             rect = self._detect(img)
         self._tracked = None
         if rect is None:
@@ -208,6 +213,7 @@ class HeadTracker:
             if not tracked:
                 return None
             self._next_search = 0.0
+            self._lost_until = now + _LOST_GRACE
             return self._face_points(img, previous.velocity)
         rect_found = self._rect_from_landmarks(points)
         if not tracked or _off_center(rect, rect_found):
