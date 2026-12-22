@@ -20,8 +20,7 @@ how they compare with the float models, and the repository's `scripts/` rebuilds
 `face_landmark.tflite` is MediaPipe's lite face landmark model (the 468-point face
 mesh used by the legacy MediaPipe Face Mesh solution), unchanged, hosted on the Hub
 because Google publishes it only at
-https://storage.googleapis.com/mediapipe-assets/face_landmark.tflite (SHA-256
-`1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814`, Copyright Google
+https://storage.googleapis.com/mediapipe-assets/face_landmark.tflite (Copyright Google
 LLC). It runs with LiteRT (`ai-edge-litert`), about 1.6 times faster on a Raspberry Pi
 CM4 than its ONNX conversion with onnxruntime, for the same landmarks. Input: float32
 `[1, 192, 192, 3]`, RGB in [0, 1]. Outputs: `[1, 1, 1, 1404]`, 468 x (x, y, z) in input

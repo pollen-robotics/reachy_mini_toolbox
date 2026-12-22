@@ -59,21 +59,13 @@ RING_FINGER_MCP = HandLandmark.RING_FINGER_MCP
 
 _PALM_INPUT_SIZE = 192
 _LANDMARK_INPUT_SIZE = 224
-# MediaPipe divides the hand landmark depth by this, so that z has about the
-# scale of x (kLandmarksNormalizeZ in its hand landmarks graph).
+# MediaPipe's kLandmarksNormalizeZ: z must be divided by it to match MediaPipe.
 _NORMALIZE_Z = 0.4
 _PALM_SCORE = 0.5
 _PALM_NMS = 0.3
-# Landmarks used to place the crop of the next frame (MediaPipe's partial hand).
 _TRACKING_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
-# While fewer hands than ``num_hands`` are tracked, look for new ones this often.
 _REDETECT_EVERY = 10
-# While no hand is tracked, the palm detector runs at most this many times per
-# second: an empty view then costs about a quarter of a CM4 core, instead of a
-# whole core, and a hand that comes into view is found within half a second.
 _SEARCH_RATE = 2.0
-# For this long after losing a tracked face or hand, the detector runs on every
-# frame, to catch it again quickly if it only moved fast or was hidden briefly.
 _LOST_GRACE = 0.5  # seconds
 
 
@@ -198,7 +190,6 @@ class HandTracker:
         if len(keep) == 0:
             return []
 
-        # Decode boxes and the 7 palm keypoints to image pixels.
         reg = regressors[0, keep] / _PALM_INPUT_SIZE
         anchors = self._anchors[keep]
         offset = np.array([left, top]) / _PALM_INPUT_SIZE
@@ -215,8 +206,6 @@ class HandTracker:
 
         rects = []
         for i in np.ravel(selected):
-            # Rotate so the wrist -> middle finger direction points up, then
-            # enlarge the palm box to the whole hand, as MediaPipe does.
             angle = _hand_angle(keypoints[i, 0], keypoints[i, 2])
             width, height = sizes[i]
             shift = np.array(
@@ -259,7 +248,6 @@ class HandTracker:
     def _hands_points(self, img):
         """Return the (21, 3) pixel landmarks of each hand in ``img``."""
         now = time.monotonic()
-        # (crop to run, its TrackedRect or None for a new hand)
         tracked = [(t.predict(now), t) for t in self._tracked] if self.tracking else []
         self._frames_since_detection += 1
         if self.tracking and not tracked and now < self._next_search:
@@ -284,9 +272,7 @@ class HandTracker:
                 continue
             next_rect = self._rect_from_landmarks(points)
             if previous is not None and _off_center(rect, next_rect):
-                # The landmarks are pulled toward the crop center when the hand
-                # moved far since the last frame: run them once more on the
-                # crop they give.
+                # Landmarks are biased toward the crop center after a fast move.
                 refined, presence = self._landmarks(img, next_rect)
                 if presence >= self.presence_threshold:
                     points = refined
@@ -301,9 +287,6 @@ class HandTracker:
             )
 
         if self.tracking and self._tracked and not hands:
-            # Lost every tracked hand: look for hands again in this frame,
-            # keeping the velocity of the first one so a moving hand is not
-            # lost again right away.
             velocity = self._tracked[0].velocity
             self._tracked = []
             self._next_search = 0.0

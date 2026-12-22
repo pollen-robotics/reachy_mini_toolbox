@@ -44,7 +44,6 @@ class FrameScheduler:
         if self._thread is None:
             now = time.monotonic()
             if now >= self._due:
-                # Next run one period later, without catching up on a long delay.
                 self._due = max(self._due + self._period, now - self._period / 2)
                 self._result = self._process(frame)
             return self._result
@@ -57,7 +56,7 @@ class FrameScheduler:
             if self._closed:
                 raise RuntimeError("The tracker was closed")
             if self._wanted:
-                # Copy, so the caller can reuse or draw on its frame.
+                # Copy: the caller may reuse or draw on its frame.
                 self._frame = frame.copy()
                 self._wanted = False
                 self._condition.notify()
@@ -74,7 +73,6 @@ class FrameScheduler:
                     return
                 frame, self._frame = self._frame, None
             now = time.monotonic()
-            # Runs are due every period, without catching up on a long delay.
             self._due = max(self._due + self._period, now - self._period / 2)
             try:
                 self._result = self._process(frame)
@@ -82,7 +80,6 @@ class FrameScheduler:
                 with self._condition:
                     self._error = e
                 return
-            # Ask for the next frame when the next run is due.
             delay = self._due - time.monotonic()
             if delay > 0:
                 time.sleep(delay)

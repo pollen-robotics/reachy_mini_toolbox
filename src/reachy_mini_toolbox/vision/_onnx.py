@@ -158,7 +158,6 @@ def to_landmarks(points, width, height):
     return landmarks
 
 
-# Longest gap over which a tracked crop is moved along its velocity.
 _MAX_PREDICTION = 0.5  # seconds
 
 
@@ -188,6 +187,5 @@ class TrackedRect:
         dt = time - self.time
         velocity = np.zeros(2)
         if 0 < dt <= _MAX_PREDICTION:
-            # The landmarks are steady enough to use the last displacement as is.
             velocity = (np.array(rect[:2]) - self.rect[:2]) / dt
         return TrackedRect(rect, time, velocity)
