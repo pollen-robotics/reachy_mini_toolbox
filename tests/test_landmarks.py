@@ -3,7 +3,7 @@
 import numpy as np
 
 from reachy_mini_toolbox.vision import Landmark, NormalizedLandmark
-from reachy_mini_toolbox.vision._onnx import to_landmarks
+from reachy_mini_toolbox.vision._utils import to_landmarks
 
 
 def test_fields():
