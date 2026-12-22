@@ -103,6 +103,7 @@ class HandTracker(RoiTracker):
         model_complexity=1,
         tracking=True,
         num_threads=1,
+        presence_threshold=0.5,
         max_rate=None,
         background=False,
         num_hands=None,
@@ -123,6 +124,9 @@ class HandTracker(RoiTracker):
                 total CPU. On a Raspberry Pi CM4 at the camera's 10 fps, 2 cuts
                 the latency by about 10% for about 50% more CPU; more threads do
                 not help. 0 uses all cores.
+            presence_threshold: Minimum hand presence score of the landmark
+                model, MediaPipe's ``min_hand_presence_confidence``. Below it,
+                the hand is dropped.
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between.
             background: Run the models in a background thread on the latest
@@ -135,7 +139,7 @@ class HandTracker(RoiTracker):
         """
         self.num_hands = nb_hands if num_hands is None else num_hands
         self.tracking = tracking
-        self.presence_threshold = 0.5
+        self.presence_threshold = presence_threshold
         self._palm = make_session(
             get_model_path("palm_detection_lite_int8.onnx"), num_threads
         )

@@ -1,6 +1,6 @@
 """Shared helpers for the ONNX trackers: inference sessions, landmarks and rotated crops."""
 
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -14,16 +14,37 @@ except ImportError as e:
     ) from e
 
 
-class Landmark(NamedTuple):
-    """One landmark, with ``x`` and ``y`` normalized to [0, 1] in the image."""
+class NormalizedLandmark(NamedTuple):
+    """One landmark in the image, with the fields of MediaPipe's ``NormalizedLandmark``.
+
+    ``x`` and ``y`` are normalized to [0, 1] in the image, ``z`` is in the scale
+    of ``x``. ``visibility`` (the probability that the point is in view and not
+    hidden) and ``presence`` (that it is in the frame) are None when the model
+    does not give them.
+    """
 
     x: float
     y: float
     z: float
+    visibility: Optional[float] = None
+    presence: Optional[float] = None
+
+
+class Landmark(NamedTuple):
+    """One landmark in the world, in meters, with the fields of MediaPipe's ``Landmark``.
+
+    ``visibility`` and ``presence`` are as in ``NormalizedLandmark``.
+    """
+
+    x: float
+    y: float
+    z: float
+    visibility: Optional[float] = None
+    presence: Optional[float] = None
 
 
 class LandmarkList(list):
-    """A list of ``Landmark``, also readable as ``landmarks.landmark[i]``.
+    """A list of landmarks, also readable as ``landmarks.landmark[i]``.
 
     ``image_size`` is the (width, height) of the frame, in pixels.
     ``landmark`` is the attribute of MediaPipe's landmark lists, so code written
@@ -133,9 +154,9 @@ def rect_around(points, angle, scale, shift_y=0.0):
 
 
 def to_landmarks(points, width, height):
-    """Convert (N, 3) pixel points to a ``LandmarkList`` of normalized ``Landmark``."""
+    """Convert (N, 3) pixel points to a ``LandmarkList`` of ``NormalizedLandmark``."""
     landmarks = LandmarkList(
-        Landmark(x / width, y / height, z / width) for x, y, z in points
+        NormalizedLandmark(x / width, y / height, z / width) for x, y, z in points
     )
     landmarks.image_size = (width, height)
     return landmarks

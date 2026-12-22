@@ -32,3 +32,10 @@ def test_nb_hands_attribute_sets_num_hands():
     tracker = hand_tracker.HandTracker()
     tracker.nb_hands = 2
     assert tracker.num_hands == 2
+
+
+def test_presence_threshold():
+    """The presence threshold is an argument, 0.5 by default as in MediaPipe."""
+    assert hand_tracker.HandTracker().presence_threshold == 0.5
+    tracker = hand_tracker.HandTracker(presence_threshold=0.7)
+    assert tracker.presence_threshold == 0.7

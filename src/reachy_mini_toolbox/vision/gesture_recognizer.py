@@ -16,7 +16,13 @@ from typing import List, NamedTuple
 import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
-from reachy_mini_toolbox.vision._onnx import Landmark, LiteRTModel, to_landmarks
+from reachy_mini_toolbox.vision._onnx import (
+    Landmark,
+    LandmarkList,
+    LiteRTModel,
+    NormalizedLandmark,
+    to_landmarks,
+)
 from reachy_mini_toolbox.vision.hand_tracker import HandTracker
 
 # Labels of the canned classifier, in its output order (its labels.txt).
@@ -54,7 +60,7 @@ class GestureRecognizerResult(NamedTuple):
 
     gestures: List[List[Category]]
     handedness: List[List[Category]]
-    hand_landmarks: List[List[Landmark]]
+    hand_landmarks: List[List[NormalizedLandmark]]
     hand_world_landmarks: List[List[Landmark]]
 
 
@@ -73,13 +79,13 @@ class GestureRecognizer(HandTracker):
         num_hands=1,
         tracking=True,
         num_threads=1,
+        presence_threshold=0.5,
         max_rate=None,
         background=False,
     ):
         """Initialize the Gesture Recognizer.
 
-        The hand models are downloaded once and cached, see
-        ``REACHY_MINI_TOOLBOX_CACHE``; the gesture models are bundled.
+        Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
 
         Args:
             num_hands: Maximum number of hands to recognize, as in MediaPipe.
@@ -87,6 +93,8 @@ class GestureRecognizer(HandTracker):
                 detecting them in every frame. Set to False when images are
                 unrelated stills.
             num_threads: CPU threads for each model, see ``HandTracker``.
+            presence_threshold: Minimum hand presence score, MediaPipe's
+                ``min_hand_presence_confidence``, see ``HandTracker``.
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between.
             background: Run the models in a background thread on the latest
@@ -97,6 +105,7 @@ class GestureRecognizer(HandTracker):
             num_hands=num_hands,
             tracking=tracking,
             num_threads=num_threads,
+            presence_threshold=presence_threshold,
             max_rate=max_rate,
             background=background,
         )
@@ -156,5 +165,13 @@ class GestureRecognizer(HandTracker):
             label = _HANDEDNESS[0 if right else 1]
             handedness.append([Category(0 if right else 1, score, label, label)])
             landmarks.append(to_landmarks(hand.points, w, h))
-            world.append([Landmark(*p) for p in hand.world.tolist()])
+            world.append(LandmarkList(Landmark(*p) for p in hand.world.tolist()))
         return GestureRecognizerResult(gestures, handedness, landmarks, world)
+
+    def recognize_for_video(self, img, timestamp_ms=None):
+        """Run ``recognize``: tracking already follows hands between frames.
+
+        Kept for code written for MediaPipe's video mode; ``timestamp_ms`` is
+        ignored.
+        """
+        return self.recognize(img)
