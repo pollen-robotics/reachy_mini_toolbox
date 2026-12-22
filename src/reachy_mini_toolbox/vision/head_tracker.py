@@ -89,16 +89,6 @@ class HeadTracker:
         self._tracked = None  # TrackedRect of the face while tracking
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
-    @property
-    def frame_time(self):
-        """When the frame behind the latest result was given, or None.
-
-        In ``time.monotonic()`` seconds. It changes only when the models ran on a
-        new frame, so it tells a new result from a repeated one (with
-        ``max_rate`` or ``background``). ``HeadFollower`` uses it.
-        """
-        return self._scheduler.frame_time
-
     def close(self):
         """Stop the background thread, if any."""
         self._scheduler.close()
@@ -217,7 +207,8 @@ class HeadTracker:
         """Return the 468 landmarks of the face in a BGR camera frame, or None.
 
         Each landmark has ``x`` and ``y`` normalized to [0, 1] in the image,
-        with the MediaPipe face mesh numbering.
+        with the MediaPipe face mesh numbering. As with MediaPipe, they can also
+        be read as ``face_landmarks.landmark[i]``.
         """
         result = self._scheduler(img)
         if result is None:

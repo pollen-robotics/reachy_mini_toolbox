@@ -17,10 +17,6 @@ class FrameScheduler:
       calls return immediately with the latest result (``None`` until the
       first frame is processed). The thread processes as often as the models
       allow, or ``max_rate`` times per second.
-
-    ``frame_time`` is the ``time.monotonic()`` at which the frame behind the
-    result last returned was given, or ``None`` before the first result. It only
-    changes when the models ran on a new frame.
     """
 
     def __init__(self, process, max_rate=None, background=False):
@@ -30,14 +26,12 @@ class FrameScheduler:
         self._process = process
         self._period = 1.0 / max_rate if max_rate else 0.0
         self._due = 0.0
-        self._latest = (None, None)  # (result, frame_time), replaced as one
-        self.frame_time = None
+        self._result = None
         self._error = None
         self._thread = None
         if background:
             self._condition = threading.Condition()
             self._frame = None
-            self._frame_time = None
             self._wanted = True
             self._closed = False
             self._thread = threading.Thread(
@@ -52,9 +46,8 @@ class FrameScheduler:
             if now >= self._due:
                 # Next run one period later, without catching up on a long delay.
                 self._due = max(self._due + self._period, now - self._period / 2)
-                self._latest = (self._process(frame), now)
-            result, self.frame_time = self._latest
-            return result
+                self._result = self._process(frame)
+            return self._result
 
         with self._condition:
             if self._error is not None:
@@ -66,11 +59,9 @@ class FrameScheduler:
             if self._wanted:
                 # Copy, so the caller can reuse or draw on its frame.
                 self._frame = frame.copy()
-                self._frame_time = time.monotonic()
                 self._wanted = False
                 self._condition.notify()
-        result, self.frame_time = self._latest
-        return result
+        return self._result
 
     def _run(self):
         """Process the latest frame whenever the next run is due."""
@@ -82,12 +73,11 @@ class FrameScheduler:
                 if self._closed:
                     return
                 frame, self._frame = self._frame, None
-                frame_time = self._frame_time
             now = time.monotonic()
             # Runs are due every period, without catching up on a long delay.
             self._due = max(self._due + self._period, now - self._period / 2)
             try:
-                self._latest = (self._process(frame), frame_time)
+                self._result = self._process(frame)
             except Exception as e:  # reported to the caller on its next call
                 with self._condition:
                     self._error = e

@@ -1,3 +1,2 @@
+from reachy_mini_toolbox.vision.hand_tracker import HandLandmark, HandTracker
 from reachy_mini_toolbox.vision.head_tracker import HeadTracker
-from reachy_mini_toolbox.vision.hand_tracker import HandTracker
-from reachy_mini_toolbox.vision.head_follower import HeadFollower

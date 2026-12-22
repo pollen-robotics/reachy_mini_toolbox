@@ -22,6 +22,19 @@ class Landmark(NamedTuple):
     z: float
 
 
+class LandmarkList(list):
+    """A list of ``Landmark``, also readable as ``landmarks.landmark[i]``.
+
+    ``landmark`` is the attribute of MediaPipe's landmark lists, so code written
+    for MediaPipe reads these landmarks unchanged.
+    """
+
+    @property
+    def landmark(self):
+        """Return the list itself, like MediaPipe's ``NormalizedLandmarkList.landmark``."""
+        return self
+
+
 def make_session(path, num_threads=1):
     """Create a CPU onnxruntime session.
 
@@ -85,8 +98,10 @@ def rect_around(points, angle, scale, shift_y=0.0):
 
 
 def to_landmarks(points, width, height):
-    """Convert (N, 3) pixel points to a list of normalized ``Landmark``."""
-    return [Landmark(x / width, y / height, z / width) for x, y, z in points]
+    """Convert (N, 3) pixel points to a ``LandmarkList`` of normalized ``Landmark``."""
+    return LandmarkList(
+        Landmark(x / width, y / height, z / width) for x, y, z in points
+    )
 
 
 # Longest gap over which a tracked crop is moved along its velocity.

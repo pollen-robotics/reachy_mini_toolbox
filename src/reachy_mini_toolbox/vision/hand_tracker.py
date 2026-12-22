@@ -8,6 +8,7 @@ Both models run on the CPU with onnxruntime and OpenCV.
 """
 
 import time
+from enum import IntEnum
 
 import numpy as np
 
@@ -23,12 +24,38 @@ from reachy_mini_toolbox.vision._onnx import (
 )
 from reachy_mini_toolbox.vision._scheduler import FrameScheduler
 
-# Indices in the 21 MediaPipe hand landmarks.
-WRIST = 0
-INDEX_FINGER_MCP = 5
-MIDDLE_FINGER_MCP = 9
-MIDDLE_FINGER_PIP = 10
-RING_FINGER_MCP = 13
+
+class HandLandmark(IntEnum):
+    """Indices of the 21 hand landmarks, named as in MediaPipe's ``HandLandmark``."""
+
+    WRIST = 0
+    THUMB_CMC = 1
+    THUMB_MCP = 2
+    THUMB_IP = 3
+    THUMB_TIP = 4
+    INDEX_FINGER_MCP = 5
+    INDEX_FINGER_PIP = 6
+    INDEX_FINGER_DIP = 7
+    INDEX_FINGER_TIP = 8
+    MIDDLE_FINGER_MCP = 9
+    MIDDLE_FINGER_PIP = 10
+    MIDDLE_FINGER_DIP = 11
+    MIDDLE_FINGER_TIP = 12
+    RING_FINGER_MCP = 13
+    RING_FINGER_PIP = 14
+    RING_FINGER_DIP = 15
+    RING_FINGER_TIP = 16
+    PINKY_MCP = 17
+    PINKY_PIP = 18
+    PINKY_DIP = 19
+    PINKY_TIP = 20
+
+
+WRIST = HandLandmark.WRIST
+INDEX_FINGER_MCP = HandLandmark.INDEX_FINGER_MCP
+MIDDLE_FINGER_MCP = HandLandmark.MIDDLE_FINGER_MCP
+MIDDLE_FINGER_PIP = HandLandmark.MIDDLE_FINGER_PIP
+RING_FINGER_MCP = HandLandmark.RING_FINGER_MCP
 
 _PALM_INPUT_SIZE = 192
 _LANDMARK_INPUT_SIZE = 224
@@ -108,16 +135,6 @@ class HandTracker:
         self._tracked = []  # TrackedRect of each hand while tracking
         self._frames_since_detection = 0
         self._scheduler = FrameScheduler(self._process, max_rate, background)
-
-    @property
-    def frame_time(self):
-        """When the frame behind the latest result was given, or None.
-
-        In ``time.monotonic()`` seconds. It changes only when the models ran on a
-        new frame, so it tells a new result from a repeated one (with
-        ``max_rate`` or ``background``). ``HeadFollower`` uses it.
-        """
-        return self._scheduler.frame_time
 
     def close(self):
         """Stop the background thread, if any."""
@@ -280,7 +297,8 @@ class HandTracker:
 
         Returns:
             A list with one list of 21 landmarks per hand, or None if no hand is
-            detected.
+            detected. Index them with ``HandLandmark``; as with MediaPipe, they
+            can also be read as ``landmarks.landmark[i]``.
 
         """
         result = self._scheduler(img)
