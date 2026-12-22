@@ -198,7 +198,7 @@ class PoseLandmarker(RoiTracker):
         self,
         num_poses=1,
         tracking=True,
-        num_threads=1,
+        num_threads=2,
         max_rate=None,
         background=False,
     ):
@@ -211,7 +211,11 @@ class PoseLandmarker(RoiTracker):
             tracking: Follow people from one frame to the next instead of
                 detecting them in every frame: steadier landmarks and much less
                 CPU. Set to False when images are unrelated stills.
-            num_threads: CPU threads for each model. 0 uses all cores.
+            num_threads: CPU threads for each model. On a Raspberry Pi CM4, 2
+                tracks one person at 10 fps (about 80 ms and 38% of the CPU
+                per frame), and 1 does not keep up (about 100 ms of
+                computation per frame). Each more person tracked adds about
+                65 ms. 0 uses all cores.
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between.
             background: Run the models in a background thread on the latest
