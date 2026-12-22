@@ -38,9 +38,8 @@ class LandmarkList(list):
 def make_session(path, num_threads=1):
     """Create a CPU onnxruntime session.
 
-    ``num_threads=1`` keeps a tracker on a single core, which is the cheapest in
-    total CPU and leaves the other cores to the robot. ``0`` lets onnxruntime
-    use all cores, for lower latency at a higher total CPU cost.
+    ``num_threads=1`` is the cheapest in total CPU. ``0`` lets onnxruntime use
+    all cores.
     """
     options = ort.SessionOptions()
     if num_threads:
@@ -58,7 +57,14 @@ class LiteRTModel:
 
     def __init__(self, path, num_threads=1):
         """Load the model at ``path`` with ``num_threads`` CPU threads (0 for all cores)."""
-        from ai_edge_litert.interpreter import Interpreter
+        try:
+            from ai_edge_litert.interpreter import Interpreter
+        except ImportError as e:
+            raise ImportError(
+                "The face tracker needs LiteRT, which has wheels for Python 3.11+ "
+                "on Linux, Windows and Apple silicon Macs. Install it using "
+                "'pip install reachy_mini_toolbox[vision]'."
+            ) from e
 
         self._interpreter = Interpreter(
             model_path=path, num_threads=num_threads or None
@@ -72,15 +78,6 @@ class LiteRTModel:
         self._interpreter.set_tensor(self._input, x)
         self._interpreter.invoke()
         return [self._interpreter.get_tensor(i) for i in self._outputs]
-
-
-def has_litert():
-    """Tell whether LiteRT (``ai-edge-litert``) is installed."""
-    try:
-        import ai_edge_litert.interpreter  # noqa: F401
-    except ImportError:
-        return False
-    return True
 
 
 def normalize_angle(angle):

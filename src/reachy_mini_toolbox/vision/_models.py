@@ -33,7 +33,7 @@ _REMOTE_MODELS = {
 }
 
 # Models shipped inside the package (see models/README.md).
-_BUNDLED_MODELS = {"face_landmark.tflite", "face_landmark.onnx"}
+_BUNDLED_MODELS = {"face_landmark.tflite"}
 
 
 def _cache_dir() -> Path:

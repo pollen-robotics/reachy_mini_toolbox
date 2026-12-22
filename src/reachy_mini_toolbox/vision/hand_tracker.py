@@ -65,6 +65,10 @@ _PALM_NMS = 0.3
 _TRACKING_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
 # While fewer hands than ``nb_hands`` are tracked, look for new ones this often.
 _REDETECT_EVERY = 10
+# While no hand is tracked, the palm detector runs at most this many times per
+# second: an empty view then costs about a quarter of a CM4 core, instead of a
+# whole core, and a hand that comes into view is found within half a second.
+_SEARCH_RATE = 2.0
 
 
 def _palm_anchors():
@@ -112,8 +116,10 @@ class HandTracker:
             tracking: Follow hands from one frame to the next instead of
                 detecting them in every frame: steadier landmarks and much less
                 CPU. Set to False when images are unrelated stills.
-            num_threads: CPU threads for each model. 1 is the cheapest in total
-                CPU; 0 uses all cores for lower latency.
+            num_threads: CPU threads for each model. 1 is the cheapest in
+                total CPU. On a Raspberry Pi CM4 at the camera's 10 fps, 2 cuts
+                the latency by about 10% for about 50% more CPU; more threads do
+                not help. 0 uses all cores.
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between.
             background: Run the models in a background thread on the latest
@@ -134,6 +140,7 @@ class HandTracker:
         self._anchors = _palm_anchors()
         self._tracked = []  # TrackedRect of each hand while tracking
         self._frames_since_detection = 0
+        self._next_search = 0.0
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
     def close(self):
@@ -231,11 +238,14 @@ class HandTracker:
         # (crop to run, its TrackedRect or None for a new hand)
         tracked = [(t.predict(now), t) for t in self._tracked] if self.tracking else []
         self._frames_since_detection += 1
+        if self.tracking and not tracked and now < self._next_search:
+            return []  # no hand in view: wait before running the palm detector again
         if not tracked or (
             len(tracked) < self.nb_hands
             and self._frames_since_detection >= _REDETECT_EVERY
         ):
             self._frames_since_detection = 0
+            self._next_search = now + 1.0 / _SEARCH_RATE
             for rect in self._detect_palms(img):
                 if len(tracked) >= self.nb_hands:
                     break
@@ -271,6 +281,7 @@ class HandTracker:
             # lost again right away.
             velocity = self._tracked[0].velocity
             self._tracked = []
+            self._next_search = 0.0
             hands = self._hands_points(img)
             for t in self._tracked:
                 t.velocity = velocity

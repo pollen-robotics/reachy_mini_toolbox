@@ -4,8 +4,8 @@ A face is found with the YuNet face detector, then the MediaPipe face landmark
 model (the lite 468-point face mesh) refines it on a crop rotated so the eyes
 are level. While the face stays in view, the crop of the next frame comes from
 the current landmarks, as in MediaPipe, so the detector only runs when the face
-is lost. YuNet runs with onnxruntime, the landmark model with LiteRT when it is
-installed and onnxruntime otherwise, all on the CPU.
+is lost. YuNet runs with onnxruntime and the landmark model with LiteRT, both on
+the CPU.
 """
 
 import time
@@ -18,7 +18,6 @@ from reachy_mini_toolbox.vision._onnx import (
     TrackedRect,
     crop_rect,
     cv2,
-    has_litert,
     make_session,
     rect_around,
     to_landmarks,
@@ -30,7 +29,13 @@ LEFT_EYE = 33
 RIGHT_EYE = 263
 
 _LANDMARK_INPUT_SIZE = 192
-_DETECTION_WIDTH = 320  # YuNet runs on a copy of the frame downscaled to this width
+# YuNet runs on a copy of the frame downscaled to this width. On a 1280x720
+# Reachy Mini frame, 640 finds faces up to about 3.5 m away, 320 up to about 2 m.
+_DETECTION_WIDTH = 640
+# While no face is tracked, YuNet runs at most this many times per second: an
+# empty view then costs about a third of a CM4 core, and a face that comes into
+# view is found within half a second.
+_SEARCH_RATE = 2.0
 _DETECTION_SCORE = 0.6
 _YUNET_STRIDES = (8, 16, 32)
 _FACE_SCALE = 1.5  # crop size relative to the face, as in MediaPipe
@@ -54,7 +59,7 @@ class HeadTracker:
     def __init__(
         self,
         tracking=True,
-        num_threads=1,
+        num_threads=2,
         presence_threshold=0.5,
         max_rate=None,
         background=False,
@@ -68,8 +73,9 @@ class HeadTracker:
                 detecting it in every frame: steadier landmarks, fewer lost
                 faces and less CPU. Set to False when images are unrelated
                 stills.
-            num_threads: CPU threads for each model. 1 is the cheapest
-                in total CPU; 0 uses all cores for lower latency.
+            num_threads: CPU threads for each model. On a Raspberry Pi CM4, 2
+                cuts the latency by about a quarter for a few % more CPU; more
+                threads do not help. 0 uses all cores.
             presence_threshold: Minimum face presence score of the landmark
                 model, below which the face is considered lost.
             max_rate: Run the models at most this many times per second, and
@@ -89,14 +95,10 @@ class HeadTracker:
         )
         # The face landmark model runs about 1.6 times faster with LiteRT than
         # its ONNX conversion with onnxruntime on the CM4, for the same output.
-        if has_litert():
-            self._run_landmarks = LiteRTModel(
-                get_model_path("face_landmark.tflite"), num_threads
-            )
-        else:
-            session = make_session(get_model_path("face_landmark.onnx"), num_threads)
-            input_name = session.get_inputs()[0].name
-            self._run_landmarks = lambda x: session.run(None, {input_name: x})
+        self._run_landmarks = LiteRTModel(
+            get_model_path("face_landmark.tflite"), num_threads
+        )
+        self._next_search = 0.0
         self._tracked = None  # TrackedRect of the face while tracking
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
@@ -177,7 +179,13 @@ class HeadTracker:
         now = time.monotonic()
         previous = self._tracked
         tracked = self.tracking and previous is not None
-        rect = previous.predict(now) if tracked else self._detect(img)
+        if tracked:
+            rect = previous.predict(now)
+        elif self.tracking and now < self._next_search:
+            return None  # no face in view: wait before running YuNet again
+        else:
+            self._next_search = now + 1.0 / _SEARCH_RATE
+            rect = self._detect(img)
         self._tracked = None
         if rect is None:
             return None
@@ -185,7 +193,10 @@ class HeadTracker:
         if presence < self.presence_threshold:
             # Lost the tracked face: look for it again in this frame, keeping
             # its velocity so a moving face is not lost again right away.
-            return self._face_points(img, previous.velocity) if tracked else None
+            if not tracked:
+                return None
+            self._next_search = 0.0
+            return self._face_points(img, previous.velocity)
         rect_found = self._rect_from_landmarks(points)
         if not tracked or _off_center(rect, rect_found):
             # The detector's crop is coarse (its eye keypoints underestimate the

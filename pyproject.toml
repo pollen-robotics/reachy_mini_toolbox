@@ -18,7 +18,8 @@ vision = [
     "numpy",
     "onnxruntime>=1.16,<2",
     "opencv-python>=4.5",
-    # Faster face landmarks where it has wheels; onnxruntime is used elsewhere.
+    # Face landmarks. No wheels for Python < 3.11 or Intel Macs: the hand tracker
+    # still installs and runs there.
     "ai-edge-litert; python_version >= '3.11' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
 ]
 moves = ["soundfile==0.13.1", "sounddevice==0.5.1"]
