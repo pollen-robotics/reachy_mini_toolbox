@@ -33,7 +33,11 @@ _REMOTE_MODELS = {
 }
 
 # Models shipped inside the package (see models/README.md).
-_BUNDLED_MODELS = {"face_landmark.tflite"}
+_BUNDLED_MODELS = {
+    "face_landmark.tflite",
+    "gesture_embedder.tflite",
+    "canned_gesture_classifier.tflite",
+}
 
 
 def _cache_dir() -> Path:

@@ -51,7 +51,7 @@ def make_session(path, num_threads=1):
 
 
 class LiteRTModel:
-    """A TFLite model run with LiteRT, called like ``session.run`` with one input.
+    """A TFLite model run with LiteRT, called with its inputs in the model's order.
 
     Returns the outputs in the model's own order, as numpy arrays.
     """
@@ -62,21 +62,22 @@ class LiteRTModel:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError as e:
             raise ImportError(
-                "The face tracker needs LiteRT, which has wheels for Python 3.11+ "
-                "on Linux, Windows and Apple silicon Macs. Install it using "
-                "'pip install reachy_mini_toolbox[vision]'."
+                "The face tracker and the gesture recognizer need LiteRT, which has "
+                "wheels for Python 3.11+ on Linux, Windows and Apple silicon Macs. "
+                "Install it using 'pip install reachy_mini_toolbox[vision]'."
             ) from e
 
         self._interpreter = Interpreter(
             model_path=path, num_threads=num_threads or None
         )
         self._interpreter.allocate_tensors()
-        self._input = self._interpreter.get_input_details()[0]["index"]
+        self._inputs = [d["index"] for d in self._interpreter.get_input_details()]
         self._outputs = [o["index"] for o in self._interpreter.get_output_details()]
 
-    def __call__(self, x):
-        """Run the model on the input ``x``."""
-        self._interpreter.set_tensor(self._input, x)
+    def __call__(self, *inputs):
+        """Run the model on ``inputs``, one array per model input."""
+        for index, x in zip(self._inputs, inputs):
+            self._interpreter.set_tensor(index, x)
         self._interpreter.invoke()
         return [self._interpreter.get_tensor(i) for i in self._outputs]
 

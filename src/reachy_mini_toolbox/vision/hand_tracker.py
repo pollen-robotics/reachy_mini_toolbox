@@ -9,6 +9,7 @@ Both models run on the CPU with onnxruntime and OpenCV.
 
 import time
 from enum import IntEnum
+from typing import NamedTuple
 
 import numpy as np
 
@@ -20,9 +21,18 @@ from reachy_mini_toolbox.vision._onnx import (
     make_session,
     normalize_angle,
     rect_around,
+    rotation,
     to_landmarks,
 )
 from reachy_mini_toolbox.vision._scheduler import FrameScheduler
+
+
+class _Hand(NamedTuple):
+    """One hand found by the landmark model."""
+
+    points: np.ndarray  # (21, 3) landmarks: x, y in pixels, z in pixels / 0.4
+    handedness: float  # score of a right hand, as MediaPipe's model gives it
+    world: np.ndarray  # (21, 3) landmarks in meters, around the hand center
 
 
 class HandLandmark(IntEnum):
@@ -210,16 +220,21 @@ class HandTracker:
         return rects
 
     def _landmarks(self, img, rect):
-        """Run the landmark model on ``rect``: (21, 3) pixel points and presence score."""
+        """Run the landmark model on ``rect``: a ``_Hand`` and the presence score."""
         crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE)
         crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-        points, presence, _, _ = self._hand.run(
+        points, presence, handedness, world = self._hand.run(
             None, {"input_1": crop[None].astype(np.float32) / 255.0}
         )
         points = points.reshape(21, 3)
         xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
         z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE) / _NORMALIZE_Z
-        return np.c_[xy, z], float(np.ravel(presence)[0])
+        # World landmarks come in the crop's axes: rotate them as the image's,
+        # as MediaPipe's WorldLandmarkProjectionCalculator does.
+        world = world.reshape(21, 3).copy()
+        world[:, :2] = world[:, :2] @ rotation(rect[3]).T
+        hand = _Hand(np.c_[xy, z], float(np.ravel(handedness)[0]), world)
+        return hand, float(np.ravel(presence)[0])
 
     @staticmethod
     def _rect_from_landmarks(points):
@@ -240,7 +255,7 @@ class HandTracker:
         )
 
     def _hands_points(self, img):
-        """Return the (21, 3) pixel landmarks of each hand in ``img``."""
+        """Return a ``_Hand`` for each hand in ``img``."""
         now = time.monotonic()
         # (crop to run, its TrackedRect or None for a new hand)
         tracked = [(t.predict(now), t) for t in self._tracked] if self.tracking else []
@@ -262,21 +277,21 @@ class HandTracker:
 
         hands, next_tracked = [], []
         for rect, previous in tracked:
-            points, presence = self._landmarks(img, rect)
+            hand, presence = self._landmarks(img, rect)
             if presence < self.presence_threshold:
                 continue
-            next_rect = self._rect_from_landmarks(points)
+            next_rect = self._rect_from_landmarks(hand.points)
             if previous is not None and _off_center(rect, next_rect):
                 # The landmarks are pulled toward the crop center when the hand
                 # moved far since the last frame: run them once more on the
                 # crop they give.
                 refined, presence = self._landmarks(img, next_rect)
                 if presence >= self.presence_threshold:
-                    points = refined
-                    next_rect = self._rect_from_landmarks(points)
+                    hand = refined
+                    next_rect = self._rect_from_landmarks(hand.points)
             if self._overlaps(next_rect, [t.rect for t in next_tracked]):
                 continue  # two crops converged on the same hand
-            hands.append(points)
+            hands.append(hand)
             next_tracked.append(
                 previous.follow(next_rect, now)
                 if previous is not None
@@ -299,7 +314,7 @@ class HandTracker:
         return hands
 
     def _process(self, img):
-        """Run the models on one frame: pixel landmarks of each hand and frame size, or None."""
+        """Run the models on one frame: a ``_Hand`` for each hand and the frame size, or None."""
         hands = self._hands_points(img)
         if not hands:
             return None
@@ -324,10 +339,10 @@ class HandTracker:
         result = self._scheduler(img)
         if result is None:
             return None
-        hands, w, h = result
+        hands, w, h = result[:3]
         mirrored = []
-        for points in hands:
-            points = points.copy()
+        for hand in hands:
+            points = hand.points.copy()
             points[:, 0] = w - points[:, 0]
             mirrored.append(to_landmarks(points, w, h))
         return mirrored
