@@ -28,10 +28,8 @@ _FACE_SCALE = 1.5  # crop size relative to the face, as in MediaPipe
 
 
 def _landmark(face_landmarks, index):
-    """Return one landmark from either a landmark list or a legacy landmark proto."""
-    if hasattr(face_landmarks, "landmark"):
-        return face_landmarks.landmark[index]
-    return face_landmarks[index]
+    """Return one landmark from a landmark list or a MediaPipe landmark proto."""
+    return getattr(face_landmarks, "landmark", face_landmarks)[index]
 
 
 def _roll(left_eye, right_eye, width, height):

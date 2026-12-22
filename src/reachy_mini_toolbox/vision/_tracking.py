@@ -11,9 +11,9 @@ _SEARCH_RATE = 2.0
 _LOST_GRACE = 0.5  # seconds
 
 
-def _off_center(crop, found, tolerance=0.1):
-    """Tell whether ``found`` is off the center of ``crop`` by more than ``tolerance`` of its size."""
-    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > tolerance * crop[2]
+def _off_center(crop, found):
+    """Tell whether ``found`` is off the center of ``crop`` by more than 10% of its size."""
+    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > 0.1 * crop[2]
 
 
 def _overlaps(rect, rects):

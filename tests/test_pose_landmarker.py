@@ -72,32 +72,10 @@ def test_close():
     assert not _close(rect, (100.0, 100.0, 200.0, 0.05), 0.0)
 
 
-SHAPES_GOOGLE = [(1, 195), (1, 1), (1, 256, 256, 1), (1, 64, 64, 39), (1, 117)]
-SHAPES_NO_SEGMENTATION = [(1, 195), (1, 1), (1, 64, 64, 39), (1, 117)]
-SHAPES_NO_HEATMAP = [(1, 195), (1, 1), (1, 117)]
-
-
-def test_output_indices():
-    """Outputs are found by size, with or without the segmentation and the heatmap."""
-    from reachy_mini_toolbox.vision.pose_landmarker import _output_indices
-
-    assert _output_indices(SHAPES_GOOGLE) == {
-        "landmarks": 0,
-        "presence": 1,
-        "heatmap": 3,
-        "world": 4,
-    }
-    assert _output_indices(SHAPES_NO_SEGMENTATION)["heatmap"] == 2
-    assert "heatmap" not in _output_indices(SHAPES_NO_HEATMAP)
-    with pytest.raises(ValueError):
-        _output_indices([(1, 195), (1, 1)])
-
-
 class _FakeModel:
     """A landmark model giving fixed outputs, and recording its input."""
 
-    def __init__(self, shapes, heatmap_peak=None):
-        self.output_shapes = shapes
+    def __init__(self, heatmap_peak=None):
         rng = np.random.default_rng(0)
         raw = np.zeros((39, 5), np.float32)
         raw[:, :3] = rng.random((39, 3)) * (256, 256, 10)
@@ -112,34 +90,26 @@ class _FakeModel:
 
     def __call__(self, x):
         self.input = x
-        out = {
-            195: self.raw.reshape(1, -1),
-            1: np.array([[0.9]], np.float32),
-            256 * 256: np.zeros((1, 256, 256, 1), np.float32),
-            64 * 64 * 39: self.heatmap,
-            117: self.world.reshape(1, -1),
-        }
-        return [out[int(np.prod(s))] for s in self.output_shapes]
+        presence = np.array([[0.9]], np.float32)
+        return [
+            self.raw.reshape(1, -1),
+            presence,
+            self.heatmap,
+            self.world.reshape(1, -1),
+        ]
 
 
 def _landmarker(model):
-    from reachy_mini_toolbox.vision.pose_landmarker import (
-        PoseLandmarker,
-        _output_indices,
-    )
+    from reachy_mini_toolbox.vision.pose_landmarker import PoseLandmarker
 
     landmarker = PoseLandmarker.__new__(PoseLandmarker)  # skip loading the models
     landmarker._landmarker = model
-    landmarker._outputs = _output_indices(model.output_shapes)
     return landmarker
 
 
-@pytest.mark.parametrize(
-    "shapes", [SHAPES_GOOGLE, SHAPES_NO_SEGMENTATION, SHAPES_NO_HEATMAP]
-)
-def test_landmarks_projection(shapes):
+def test_landmarks_projection():
     """Crop landmarks are projected to the image; the 39 points are kept for tracking."""
-    model = _FakeModel(shapes)
+    model = _FakeModel()
     landmarker = _landmarker(model)
     img = np.full((720, 1280, 3), 128, np.uint8)
     angle = np.radians(30)
@@ -156,8 +126,7 @@ def test_landmarks_projection(shapes):
     c, s = np.cos(angle), np.sin(angle)
     local = (model.raw[:, :2] - 128) * 2
     expected = local @ np.array([[c, -s], [s, c]]).T + (640, 360)
-    if "heatmap" not in landmarker._outputs:
-        assert pose.points[:, :2] == pytest.approx(expected, abs=1e-3)
+    assert pose.points[:, :2] == pytest.approx(expected, abs=1e-3)  # weak heatmap
     assert pose.points[:, 2] == pytest.approx(model.raw[:, 2] / 256 * 512, abs=1e-3)
     assert pose.points[:, 3:] == pytest.approx(1 / (1 + np.exp(-2.0)))
     # World landmarks: the 33 public ones, rotated into the image's axes.
@@ -170,8 +139,8 @@ def test_landmarks_projection(shapes):
 
 
 def test_heatmap_refines_landmarks():
-    """With a heatmap, landmarks move to its peaks; without one, they are kept."""
-    model = _FakeModel(SHAPES_NO_SEGMENTATION, heatmap_peak=True)
+    """Landmarks move to confident peaks of the model's heatmap."""
+    model = _FakeModel(heatmap_peak=True)
     img = np.zeros((256, 256, 3), np.uint8)
     rect = (128.0, 128.0, 256.0, 0.0)  # crop pixels are image pixels
     pose, _ = _landmarker(model)._landmarks(img, rect)
@@ -186,7 +155,6 @@ def test_arguments_and_result_types(monkeypatch):
 
     monkeypatch.setattr(module, "get_model_path", lambda name: name)
     monkeypatch.setattr(module, "LiteRTModel", lambda path, threads: None)
-    monkeypatch.setattr(module.PoseLandmarker, "_load_landmarker", lambda *args: None)
     assert module.PoseLandmarker().presence_threshold == 0.5
     landmarker = module.PoseLandmarker(num_poses=2, presence_threshold=0.7)
     assert (landmarker.max_objects, landmarker.presence_threshold) == (2, 0.7)

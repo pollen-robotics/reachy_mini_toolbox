@@ -136,15 +136,6 @@ class HandTracker(RoiTracker):
         self._init_tracking()
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
-    @property
-    def nb_hands(self):
-        """Maximum number of hands to detect, the same as ``num_hands``."""
-        return self.num_hands
-
-    @nb_hands.setter
-    def nb_hands(self, value):
-        self.num_hands = value
-
     def close(self):
         """Stop the background thread, if any."""
         self._scheduler.close()
