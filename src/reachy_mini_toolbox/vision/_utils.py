@@ -68,8 +68,8 @@ class LiteRTModel:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError as e:
             raise ImportError(
-                "The face tracker needs LiteRT, which has wheels for Python 3.11+ "
-                "on Linux, Windows and Apple silicon Macs. Install it using "
+                "The face tracker needs LiteRT, which has wheels for Linux, "
+                "Windows and Apple silicon Macs. Install it using "
                 "'pip install reachy_mini_toolbox[vision]'."
             ) from e
 
