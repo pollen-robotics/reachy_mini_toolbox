@@ -2,7 +2,6 @@
 
 import io
 import zipfile
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,12 +13,21 @@ from reachy_mini_toolbox.vision.gesture_recognizer import (
 )
 from reachy_mini_toolbox.vision.hand_tracker import _Hand
 
-MODELS = Path(__file__).parents[1] / "src/reachy_mini_toolbox/vision/models"
+
+def _model(name):
+    """Return the path to a model, downloading it, or skip the test when offline."""
+    from reachy_mini_toolbox.vision._models import get_model_path
+
+    try:
+        return get_model_path(name)
+    except OSError as e:
+        pytest.skip(f"cannot download {name}: {e}")
 
 
 def test_labels_match_the_classifier():
     """GESTURES is the labels file packed in Google's classifier."""
-    data = (MODELS / "canned_gesture_classifier.tflite").read_bytes()
+    with open(_model("canned_gesture_classifier.tflite"), "rb") as f:
+        data = f.read()
     labels = zipfile.ZipFile(io.BytesIO(data)).read("labels.txt").decode().split()
     assert tuple(labels) == GESTURES
 
@@ -41,10 +49,8 @@ def test_gesture_is_independent_of_the_frame_shape():
     recognizer = GestureRecognizer.__new__(GestureRecognizer)  # skip the hand models
     from reachy_mini_toolbox.vision._onnx import LiteRTModel
 
-    recognizer._embedder = LiteRTModel(str(MODELS / "gesture_embedder.tflite"))
-    recognizer._classifier = LiteRTModel(
-        str(MODELS / "canned_gesture_classifier.tflite")
-    )
+    recognizer._embedder = LiteRTModel(_model("gesture_embedder.tflite"))
+    recognizer._classifier = LiteRTModel(_model("canned_gesture_classifier.tflite"))
     rng = np.random.default_rng(1)
     hand = _Hand(rng.random((21, 3)) * 100 + 200, 0.9, rng.random((21, 3)) * 0.1)
     wide = recognizer._gesture(hand, 1280, 720)
