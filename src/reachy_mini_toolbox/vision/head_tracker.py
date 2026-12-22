@@ -1,12 +1,4 @@
-"""Head Tracker estimating the eye center and head roll from face landmarks.
-
-A face is found with the YuNet face detector, then the MediaPipe face landmark
-model (the lite 468-point face mesh) refines it on a crop rotated so the eyes
-are level. While the face stays in view, the crop of the next frame comes from
-the current landmarks, as in MediaPipe, so the detector only runs when the face
-is lost. YuNet runs with onnxruntime and the landmark model with LiteRT, both on
-the CPU.
-"""
+"""Face tracking with YuNet (ONNX Runtime) and MediaPipe's lite face landmark model (LiteRT)."""
 
 import numpy as np
 
@@ -18,7 +10,9 @@ from reachy_mini_toolbox.vision._utils import (
     crop_rect,
     cv2,
     make_session,
+    model_input,
     rect_around,
+    sigmoid,
     to_landmarks,
 )
 
@@ -160,12 +154,11 @@ class HeadTracker(RoiTracker):
     def _landmarks(self, img, rect):
         """Run the landmark model on ``rect``: (468, 3) pixel points and presence score."""
         crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE)
-        crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-        points, presence = self._run_landmarks(crop[None].astype(np.float32) / 255.0)
+        points, presence = self._run_landmarks(model_input(crop))
         points = points.reshape(-1, 3)
         xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
         z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE)
-        presence = 1.0 / (1.0 + np.exp(-float(np.ravel(presence)[0])))
+        presence = float(sigmoid(np.ravel(presence)[0]))
         return np.c_[xy, z], presence
 
     @staticmethod

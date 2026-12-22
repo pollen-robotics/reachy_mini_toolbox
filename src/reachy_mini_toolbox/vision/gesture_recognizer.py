@@ -1,15 +1,4 @@
-"""Gesture Recognizer classifying hand gestures, like MediaPipe's GestureRecognizer.
-
-Hands are tracked by ``HandTracker``. MediaPipe's gesture models then classify
-each hand from its landmarks: an embedder turns the landmarks, the handedness
-and the world landmarks into a 128-value vector, and the canned classifier maps
-it to one of 8 gestures. Both are Google's original ``.tflite`` files from the
-MediaPipe gesture recognizer, run with LiteRT, and cost well under a
-millisecond per hand on a Raspberry Pi CM4.
-
-``recognize`` returns a result shaped like MediaPipe's, so code written for
-MediaPipe's ``GestureRecognizer`` reads it unchanged.
-"""
+"""Gesture recognition like MediaPipe's: hand tracking, then its gesture models on LiteRT."""
 
 from typing import List, NamedTuple
 
@@ -50,12 +39,9 @@ class Category(NamedTuple):
 
 
 class GestureRecognizerResult(NamedTuple):
-    """The hands in a frame, with the fields of MediaPipe's result.
+    """The hands in a frame, with the fields of MediaPipe's result, one entry per hand.
 
-    Each list has one entry per hand, in the same order. ``gestures`` and
-    ``handedness`` hold the best category of each hand. ``hand_landmarks`` are
-    normalized to [0, 1] in the image (not mirrored), and
-    ``hand_world_landmarks`` are in meters around the hand's center.
+    Landmarks are not mirrored; world landmarks are in meters around the hand's center.
     """
 
     gestures: List[List[Category]]

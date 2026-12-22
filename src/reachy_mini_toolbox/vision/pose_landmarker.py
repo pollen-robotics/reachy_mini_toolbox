@@ -1,15 +1,4 @@
-"""Pose Landmarker detecting people and their 33 body landmarks, like MediaPipe's.
-
-This is MediaPipe's pose landmarker with its lite models (BlazePose GHUM Lite),
-the landmark model without its unused segmentation branch:
-a detector finds people, then the landmark model runs on a crop rotated so the
-body stands up. While a person stays in view, the crop of the next frame comes
-from the current landmarks, so the detector only runs when people are missing.
-Both are Google's original ``.tflite`` files, run with LiteRT.
-
-``detect`` returns a result shaped like MediaPipe's, so code written for
-MediaPipe's ``PoseLandmarker`` reads it unchanged.
-"""
+"""Pose landmarks like MediaPipe's PoseLandmarker, with its lite models on LiteRT."""
 
 from enum import IntEnum
 from typing import List, NamedTuple, Optional
@@ -26,8 +15,10 @@ from reachy_mini_toolbox.vision._utils import (
     NormalizedLandmark,
     crop_rect,
     cv2,
-    normalize_angle,
+    model_input,
     rotation,
+    sigmoid,
+    upright_angle,
 )
 
 _DETECTOR_INPUT_SIZE = 224
@@ -86,11 +77,9 @@ class PoseLandmark(IntEnum):
 
 
 class PoseLandmarkerResult(NamedTuple):
-    """The people in a frame, with the fields of MediaPipe's result.
+    """The people in a frame, with the fields of MediaPipe's result, one entry per person.
 
-    Each list has one entry per person. ``pose_landmarks`` are normalized to
-    [0, 1] in the image (not mirrored), with ``z`` in the scale of ``x``.
-    ``pose_world_landmarks`` are in meters, around the center of the hips.
+    Landmarks are not mirrored; world landmarks are in meters around the hips.
     ``segmentation_masks`` is always None, as in MediaPipe by default.
     """
 
@@ -116,20 +105,13 @@ def _detector_anchors():
     return np.concatenate(anchors)
 
 
-def _sigmoid(x):
-    """Return the logistic function of ``x``."""
-    return 1.0 / (1.0 + np.exp(-np.clip(x, -80, 80)))
-
-
 def _rect_from_alignment(center, end):
     """Return the crop rect of a body around ``center`` reaching ``end``, as MediaPipe does.
 
     The crop is upright along ``center`` -> ``end``, and its side is the
     diameter of the circle through ``end``, enlarged by ``_ROI_SCALE``.
     """
-    angle = normalize_angle(
-        np.pi / 2 - np.arctan2(-(end[1] - center[1]), end[0] - center[0])
-    )
+    angle = upright_angle(center, end)
     side = 2 * np.hypot(*(np.asarray(end) - center)) * _ROI_SCALE
     # Keep a degenerate rect usable by the crop.
     return (center[0], center[1], max(side, 1.0), angle)
@@ -189,7 +171,7 @@ def _refine_with_heatmap(points, heatmap):
             continue
         r0, r1 = max(0, row - offset), min(size, row + offset + 1)
         c0, c1 = max(0, col - offset), min(size, col + offset + 1)
-        confidence = _sigmoid(heatmap[r0:r1, c0:c1, i])
+        confidence = sigmoid(heatmap[r0:r1, c0:c1, i])
         total = confidence.sum()
         if confidence.max() >= _HEATMAP_MIN_CONFIDENCE and total > 0:
             rows, cols = np.mgrid[r0:r1, c0:c1]
@@ -275,12 +257,8 @@ class PoseLandmarker(RoiTracker):
         padded[top : top + nh, left : left + nw] = cv2.resize(
             img, (nw, nh), interpolation=cv2.INTER_LINEAR
         )
-        padded = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
-        # The detector takes values in [-1, 1].
-        regressors, logits = self._detector(
-            (padded[None].astype(np.float32) - 127.5) / 127.5
-        )
-        scores = _sigmoid(logits[0, :, 0])
+        regressors, logits = self._detector(model_input(padded, signed=True))
+        scores = sigmoid(logits[0, :, 0])
         keep = np.flatnonzero(scores >= _DETECTION_SCORE)
         if len(keep) == 0:
             return []
@@ -310,8 +288,7 @@ class PoseLandmarker(RoiTracker):
         """Run the landmark model on ``rect``: a ``_Pose`` and the presence score."""
         # Outside the image, the crop repeats its edge pixels, as in MediaPipe.
         crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE, replicate=True)
-        crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-        outputs = self._landmarker(crop[None].astype(np.float32) / 255.0)
+        outputs = self._landmarker(model_input(crop))
         raw, presence, world = (
             outputs[self._outputs[name]] for name in ("landmarks", "presence", "world")
         )
@@ -325,7 +302,7 @@ class PoseLandmarker(RoiTracker):
         # World landmarks come in the crop's axes, as in MediaPipe.
         world = world.reshape(-1, 3)[:_NUM_LANDMARKS].copy()
         world[:, :2] = world[:, :2] @ rotation(rect[3]).T
-        pose = _Pose(np.c_[xy, z, _sigmoid(raw[:, 3:5])], world)
+        pose = _Pose(np.c_[xy, z, sigmoid(raw[:, 3:5])], world)
         return pose, float(np.ravel(presence)[0])
 
     def _next_rect(self, pose):

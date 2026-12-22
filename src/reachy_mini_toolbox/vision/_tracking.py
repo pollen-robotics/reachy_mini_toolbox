@@ -1,16 +1,10 @@
-"""Detect-then-track loop shared by the face, hand and pose trackers.
-
-A detector finds objects (faces, hands, people) and gives a crop rect for each. The
-landmark model then runs on each crop, and while an object stays in view, the
-crop of the next frame comes from its landmarks: the detector only runs when
-objects are missing.
-"""
+"""Detect-then-track loop shared by the face, hand and pose trackers."""
 
 import time
 
 import numpy as np
 
-from reachy_mini_toolbox.vision._utils import TrackedRect
+from reachy_mini_toolbox.vision._utils import TrackedRect, normalize_angle
 
 _REDETECT_EVERY = 10  # frames
 _SEARCH_RATE = 2.0
@@ -35,30 +29,20 @@ def _close(a, b, hold):
     return (
         np.hypot(b[0] - a[0], b[1] - a[1]) < hold * a[2]
         and abs(b[2] / a[2] - 1) < hold
-        and abs(np.angle(np.exp(1j * (b[3] - a[3])))) < hold
+        and abs(normalize_angle(b[3] - a[3])) < hold
     )
 
 
 class RoiTracker:
-    """Track up to ``max_objects`` objects, given the three methods below.
+    """Track up to ``max_objects`` objects: detect them, then follow them with their landmarks.
 
-    Subclasses set ``max_objects``, ``tracking`` and ``presence_threshold``,
-    call ``_init_tracking()``, and implement:
+    Subclasses set ``max_objects``, ``tracking`` and ``presence_threshold``, call
+    ``_init_tracking()``, and implement ``_detect(img)`` (crop rects, most confident
+    first), ``_landmarks(img, rect)`` (object and presence score) and
+    ``_next_rect(found)``.
 
-    - ``_detect(img)``: crop rects ``(cx, cy, side, angle)`` of the objects
-      found, most confident first;
-    - ``_landmarks(img, rect)``: the object found in the crop and its presence
-      score;
-    - ``_next_rect(found)``: the crop rect of the next frame for that object.
-
-    ``refine_detections`` runs the landmark model a second time on a new
-    object, on the crop given by its first landmarks, for detectors whose crop
-    is too coarse.
-
-    ``roi_hold`` keeps the crop of the last frame while the new one differs by
-    less than this fraction of its size (and this many radians): landmarks
-    then stay steady on a still object, instead of moving with each small
-    change of the crop.
+    ``refine_detections`` reruns the landmarks on a new object's own crop.
+    ``roi_hold`` keeps the last crop while it changes by less than this fraction.
     """
 
     refine_detections = False
