@@ -24,7 +24,6 @@ RIGHT_EYE = 263
 _LANDMARK_INPUT_SIZE = 192
 # Detection range on 1280x720 frames: about 3.5 m at 640, 2 m at 320.
 _DETECTION_WIDTH = 640
-_SEARCH_RATE = 2.0
 _LOST_GRACE = 0.5  # seconds
 _DETECTION_SCORE = 0.6
 _YUNET_STRIDES = (8, 16, 32)
@@ -63,6 +62,7 @@ class HeadTracker:
         presence_threshold=0.5,
         max_rate=None,
         background=False,
+        search_rate=None,
     ):
         """Initialize the Head Tracker.
 
@@ -87,10 +87,18 @@ class HeadTracker:
                 frame given, so calls never wait for them and return the latest
                 result (None until the first frame is processed). Call
                 ``close()`` or use the tracker as a context manager to stop it.
+            search_rate: While no face is tracked, run the face detector at
+                most this many times per second instead of on every call,
+                except for half a second after losing the face. On a Raspberry
+                Pi CM4 at 10 fps, 2 cuts the CPU of an empty view from about 80%
+                of a core to about a fifth of one; a face coming into view is
+                then found within ``1 / search_rate`` seconds. Only used with
+                ``tracking``.
 
         """
         self.tracking = tracking
         self.presence_threshold = presence_threshold
+        self.search_rate = search_rate
         self._detector = make_session(
             get_model_path("face_detection_yunet_2026may.onnx"), num_threads
         )
@@ -178,13 +186,14 @@ class HeadTracker:
         now = time.monotonic()
         previous = self._tracked
         tracked = self.tracking and previous is not None
+        throttled = self.tracking and self.search_rate is not None
         if tracked:
             rect = previous.predict(now)
-        elif self.tracking and now < self._next_search:
+        elif throttled and now < self._next_search:
             return None  # no face in view: wait before running YuNet again
         else:
-            if now >= self._lost_until:
-                self._next_search = now + 1.0 / _SEARCH_RATE
+            if throttled and now >= self._lost_until:
+                self._next_search = now + 1.0 / self.search_rate
             rect = self._detect(img)
         self._tracked = None
         if rect is None:

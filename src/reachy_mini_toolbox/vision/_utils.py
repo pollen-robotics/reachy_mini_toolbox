@@ -69,8 +69,8 @@ class LiteRTModel:
         except ImportError as e:
             raise ImportError(
                 "The face tracker and the gesture recognizer need LiteRT, which has "
-                "wheels for Python 3.11+ on Linux, Windows and Apple silicon Macs. "
-                "Install it using 'pip install reachy_mini_toolbox[vision]'."
+                "wheels for Linux, Windows and Apple silicon Macs. Install it using "
+                "'pip install reachy_mini_toolbox[vision]'."
             ) from e
 
         self._interpreter = Interpreter(

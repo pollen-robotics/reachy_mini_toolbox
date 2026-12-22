@@ -71,13 +71,21 @@ def _recognizer_without_models(monkeypatch, **kwargs):
 
 
 def test_arguments(monkeypatch):
-    """num_hands and presence_threshold reach the hand tracker."""
+    """num_hands, presence_threshold and search_rate reach the hand tracker."""
     recognizer = _recognizer_without_models(monkeypatch)
-    assert (recognizer.num_hands, recognizer.presence_threshold) == (1, 0.5)
+    assert (
+        recognizer.num_hands,
+        recognizer.presence_threshold,
+        recognizer.search_rate,
+    ) == (1, 0.5, None)
     recognizer = _recognizer_without_models(
-        monkeypatch, num_hands=2, presence_threshold=0.7
+        monkeypatch, num_hands=2, presence_threshold=0.7, search_rate=2.0
     )
-    assert (recognizer.num_hands, recognizer.presence_threshold) == (2, 0.7)
+    assert (
+        recognizer.num_hands,
+        recognizer.presence_threshold,
+        recognizer.search_rate,
+    ) == (2, 0.7, 2.0)
 
 
 def test_result_types(monkeypatch):

@@ -69,8 +69,6 @@ _NORMALIZE_Z = 0.4
 _PALM_SCORE = 0.5
 _PALM_NMS = 0.3
 _TRACKING_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
-_REDETECT_EVERY = 10
-_SEARCH_RATE = 2.0
 _LOST_GRACE = 0.5  # seconds
 
 
@@ -102,6 +100,7 @@ class HandTracker:
         max_rate=None,
         background=False,
         num_hands=None,
+        search_rate=None,
     ):
         """Initialize the Hand Tracker.
 
@@ -130,11 +129,19 @@ class HandTracker:
                 ``close()`` or use the tracker as a context manager to stop it.
             num_hands: Maximum number of hands to detect, MediaPipe's name for
                 ``nb_hands``. When given, it is used instead of ``nb_hands``.
+            search_rate: While fewer hands than requested are tracked, run the
+                palm detector at most this many times per second instead of on
+                every call, except for half a second after losing a hand. On a
+                Raspberry Pi CM4 at 10 fps, 2 cuts the CPU of an empty view from
+                a whole core to about a fifth of one; a hand coming into view is
+                then found within ``1 / search_rate`` seconds. Only used with
+                ``tracking``.
 
         """
         self.num_hands = nb_hands if num_hands is None else num_hands
         self.tracking = tracking
         self.presence_threshold = presence_threshold
+        self.search_rate = search_rate
         self._palm = make_session(
             get_model_path("palm_detection_lite_int8.onnx"), num_threads
         )
@@ -143,7 +150,6 @@ class HandTracker:
         )
         self._anchors = _palm_anchors()
         self._tracked = []  # TrackedRect of each hand while tracking
-        self._frames_since_detection = 0
         self._next_search = 0.0
         self._lost_until = 0.0  # end of the grace period after a loss
         self._scheduler = FrameScheduler(self._process, max_rate, background)
@@ -237,28 +243,14 @@ class HandTracker:
     def _hands_points(self, img):
         """Return a ``_Hand`` for each hand in ``img``."""
         now = time.monotonic()
-        tracked = [(t.predict(now), t) for t in self._tracked] if self.tracking else []
-        self._frames_since_detection += 1
-        if self.tracking and not tracked and now < self._next_search:
-            return []  # no hand in view: wait before running the palm detector again
-        if not tracked or (
-            len(tracked) < self.num_hands
-            and self._frames_since_detection >= _REDETECT_EVERY
-        ):
-            self._frames_since_detection = 0
-            if now >= self._lost_until:
-                self._next_search = now + 1.0 / _SEARCH_RATE
-            for rect in self._detect_palms(img):
-                if len(tracked) >= self.num_hands:
-                    break
-                if not self._overlaps(rect, [r for r, _ in tracked]):
-                    tracked.append((rect, None))
-
         hands, next_tracked = [], []
-        for rect, previous in tracked:
+        velocity = (0.0, 0.0)  # given to hands found again after a loss
+
+        def add(rect, previous):
+            """Run the landmark model on ``rect``; tell whether a hand is there."""
             hand, presence = self._landmarks(img, rect)
             if presence < self.presence_threshold:
-                continue
+                return False
             next_rect = self._rect_from_landmarks(hand.points)
             if previous is not None and _off_center(rect, next_rect):
                 # Landmarks are biased toward the crop center after a fast move.
@@ -266,24 +258,33 @@ class HandTracker:
                 if presence >= self.presence_threshold:
                     hand = refined
                     next_rect = self._rect_from_landmarks(hand.points)
-            if self._overlaps(next_rect, [t.rect for t in next_tracked]):
-                continue  # two crops converged on the same hand
-            hands.append(hand)
-            next_tracked.append(
-                previous.follow(next_rect, now)
-                if previous is not None
-                else TrackedRect(next_rect, now)
-            )
+            if not self._overlaps(next_rect, [t.rect for t in next_tracked]):
+                hands.append(hand)  # else two crops converged on the same hand
+                next_tracked.append(
+                    previous.follow(next_rect, now)
+                    if previous is not None
+                    else TrackedRect(next_rect, now, velocity)
+                )
+            return True
 
-        if self.tracking and self._tracked and not hands:
-            velocity = self._tracked[0].velocity
-            self._tracked = []
-            self._next_search = 0.0
-            self._lost_until = now + _LOST_GRACE
-            hands = self._hands_points(img)
-            for t in self._tracked:
-                t.velocity = velocity
-            return hands
+        for previous in self._tracked:
+            if not add(previous.predict(now), previous):
+                velocity = previous.velocity
+                self._next_search = 0.0
+                self._lost_until = now + _LOST_GRACE
+
+        throttled = self.tracking and self.search_rate is not None
+        if len(next_tracked) < self.num_hands and not (
+            throttled and now < self._next_search
+        ):
+            if throttled and now >= self._lost_until:
+                self._next_search = now + 1.0 / self.search_rate
+            for rect in self._detect_palms(img):
+                if len(next_tracked) >= self.num_hands:
+                    break
+                if not self._overlaps(rect, [t.rect for t in next_tracked]):
+                    add(rect, None)
+
         self._tracked = next_tracked if self.tracking else []
         return hands
 
