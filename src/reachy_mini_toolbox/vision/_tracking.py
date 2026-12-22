@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 
-from reachy_mini_toolbox.vision._onnx import TrackedRect
+from reachy_mini_toolbox.vision._utils import TrackedRect
 
 _REDETECT_EVERY = 10  # frames
 _SEARCH_RATE = 2.0

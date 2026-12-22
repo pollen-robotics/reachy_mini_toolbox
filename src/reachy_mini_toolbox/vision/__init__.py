@@ -1,4 +1,4 @@
-from reachy_mini_toolbox.vision._onnx import Landmark, NormalizedLandmark
+from reachy_mini_toolbox.vision._utils import Landmark, NormalizedLandmark
 from reachy_mini_toolbox.vision.gesture_recognizer import (
     Category,
     GestureRecognizer,

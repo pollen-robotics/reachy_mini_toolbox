@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from reachy_mini_toolbox.vision._onnx import to_landmarks
+from reachy_mini_toolbox.vision._utils import to_landmarks
 from reachy_mini_toolbox.vision.head_tracker import LEFT_EYE, RIGHT_EYE, HeadTracker
 
 SIZES = [(1280, 720), (640, 480), (720, 720)]  # 16:9, 4:3, square

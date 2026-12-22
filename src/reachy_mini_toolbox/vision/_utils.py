@@ -1,4 +1,4 @@
-"""Shared helpers for the ONNX trackers: inference sessions, landmarks and rotated crops."""
+"""Shared helpers of the trackers: landmarks, model runtimes, rotated crops and tracked rects."""
 
 from typing import NamedTuple, Optional
 
@@ -83,7 +83,8 @@ class LiteRTModel:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError as e:
             raise ImportError(
-                "The face tracker and the gesture recognizer need LiteRT, which has "
+                "The face tracker, the gesture recognizer and the pose landmarker "
+                "need LiteRT, which has "
                 "wheels for Python 3.11+ on Linux, Windows and Apple silicon Macs. "
                 "Install it using 'pip install reachy_mini_toolbox[vision]'."
             ) from e

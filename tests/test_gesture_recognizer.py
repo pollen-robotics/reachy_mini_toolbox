@@ -47,7 +47,7 @@ def test_gesture_is_independent_of_the_frame_shape():
     """The same hand in pixels gives the same gesture scores in any frame."""
     pytest.importorskip("ai_edge_litert")
     recognizer = GestureRecognizer.__new__(GestureRecognizer)  # skip the hand models
-    from reachy_mini_toolbox.vision._onnx import LiteRTModel
+    from reachy_mini_toolbox.vision._utils import LiteRTModel
 
     recognizer._embedder = LiteRTModel(_model("gesture_embedder.tflite"))
     recognizer._classifier = LiteRTModel(_model("canned_gesture_classifier.tflite"))

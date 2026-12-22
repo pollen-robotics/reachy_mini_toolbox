@@ -13,7 +13,9 @@ from typing import NamedTuple
 import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
-from reachy_mini_toolbox.vision._onnx import (
+from reachy_mini_toolbox.vision._scheduler import FrameScheduler
+from reachy_mini_toolbox.vision._tracking import RoiTracker
+from reachy_mini_toolbox.vision._utils import (
     crop_rect,
     cv2,
     make_session,
@@ -22,8 +24,6 @@ from reachy_mini_toolbox.vision._onnx import (
     rotation,
     to_landmarks,
 )
-from reachy_mini_toolbox.vision._scheduler import FrameScheduler
-from reachy_mini_toolbox.vision._tracking import RoiTracker
 
 
 class _Hand(NamedTuple):

@@ -17,7 +17,9 @@ from typing import List, NamedTuple, Optional
 import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
-from reachy_mini_toolbox.vision._onnx import (
+from reachy_mini_toolbox.vision._scheduler import FrameScheduler
+from reachy_mini_toolbox.vision._tracking import RoiTracker
+from reachy_mini_toolbox.vision._utils import (
     Landmark,
     LandmarkList,
     LiteRTModel,
@@ -27,8 +29,6 @@ from reachy_mini_toolbox.vision._onnx import (
     normalize_angle,
     rotation,
 )
-from reachy_mini_toolbox.vision._scheduler import FrameScheduler
-from reachy_mini_toolbox.vision._tracking import RoiTracker
 
 _DETECTOR_INPUT_SIZE = 224
 _LANDMARK_INPUT_SIZE = 256
