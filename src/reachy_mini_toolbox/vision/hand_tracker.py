@@ -105,13 +105,15 @@ class HandTracker(RoiTracker):
         num_threads=1,
         max_rate=None,
         background=False,
+        num_hands=None,
     ):
         """Initialize the Hand Tracker.
 
         Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
 
         Args:
-            nb_hands: Maximum number of hands to detect.
+            nb_hands: Maximum number of hands to detect. Same as ``num_hands``,
+                kept for backward compatibility.
             model_complexity: Kept for backward compatibility and ignored: the
                 tracker always uses MediaPipe's lite hand models.
             tracking: Follow hands from one frame to the next instead of
@@ -127,9 +129,11 @@ class HandTracker(RoiTracker):
                 frame given, so calls never wait for them and return the latest
                 result (None until the first frame is processed). Call
                 ``close()`` or use the tracker as a context manager to stop it.
+            num_hands: Maximum number of hands to detect, MediaPipe's name for
+                ``nb_hands``. When given, it is used instead of ``nb_hands``.
 
         """
-        self.nb_hands = nb_hands
+        self.num_hands = nb_hands if num_hands is None else num_hands
         self.tracking = tracking
         self.presence_threshold = 0.5
         self._palm = make_session(
@@ -141,6 +145,15 @@ class HandTracker(RoiTracker):
         self._anchors = _palm_anchors()
         self._init_tracking()
         self._scheduler = FrameScheduler(self._process, max_rate, background)
+
+    @property
+    def nb_hands(self):
+        """Maximum number of hands to detect, the same as ``num_hands``."""
+        return self.num_hands
+
+    @nb_hands.setter
+    def nb_hands(self, value):
+        self.num_hands = value
 
     def close(self):
         """Stop the background thread, if any."""
@@ -157,7 +170,7 @@ class HandTracker(RoiTracker):
     @property
     def max_objects(self):
         """Maximum number of hands to track."""
-        return self.nb_hands
+        return self.num_hands
 
     def _detect(self, img):
         """Return crop rects for the palms found in ``img``, most confident first."""

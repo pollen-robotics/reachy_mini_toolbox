@@ -94,7 +94,7 @@ class GestureRecognizer(HandTracker):
 
         """
         super().__init__(
-            nb_hands=num_hands,
+            num_hands=num_hands,
             tracking=tracking,
             num_threads=num_threads,
             max_rate=max_rate,
