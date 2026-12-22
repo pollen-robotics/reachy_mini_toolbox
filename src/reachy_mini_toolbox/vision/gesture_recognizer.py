@@ -84,7 +84,10 @@ class GestureRecognizer(HandTracker):
             max_rate: Run the models at most this many times per second, and
                 return the previous result in between.
             background: Run the models in a background thread on the latest
-                frame given, see ``HandTracker``.
+                frame given, so calls never wait for them and return the
+                latest result (empty until the first frame is processed).
+                Call ``close()`` or use the recognizer as a context manager
+                to stop it.
 
         """
         super().__init__(

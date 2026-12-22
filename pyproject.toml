@@ -36,7 +36,7 @@ where = ["src"]
 
 
 [tool.setuptools.package-data]
-reachy_mini_toolbox = ["vision/models/*"]
+reachy_mini = ["**/*"] # Inclut tous les fichiers non .py
 
 [tool.ruff]
 exclude = []
