@@ -4,7 +4,8 @@ A face is found with the YuNet face detector, then the MediaPipe face landmark
 model (the lite 468-point face mesh) refines it on a crop rotated so the eyes
 are level. While the face stays in view, the crop of the next frame comes from
 the current landmarks, as in MediaPipe, so the detector only runs when the face
-is lost. Both models run on the CPU with onnxruntime and OpenCV.
+is lost. YuNet runs with onnxruntime, the landmark model with LiteRT when it is
+installed and onnxruntime otherwise, all on the CPU.
 """
 
 import time
@@ -13,9 +14,11 @@ import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
 from reachy_mini_toolbox.vision._onnx import (
+    LiteRTModel,
     TrackedRect,
     crop_rect,
     cv2,
+    has_litert,
     make_session,
     rect_around,
     to_landmarks,
@@ -84,8 +87,16 @@ class HeadTracker:
         self._detector = make_session(
             get_model_path("face_detection_yunet_2026may.onnx"), num_threads
         )
-        self._session = make_session(get_model_path("face_landmark.onnx"), num_threads)
-        self._input_name = self._session.get_inputs()[0].name
+        # The face landmark model runs about 1.6 times faster with LiteRT than
+        # its ONNX conversion with onnxruntime on the CM4, for the same output.
+        if has_litert():
+            self._run_landmarks = LiteRTModel(
+                get_model_path("face_landmark.tflite"), num_threads
+            )
+        else:
+            session = make_session(get_model_path("face_landmark.onnx"), num_threads)
+            input_name = session.get_inputs()[0].name
+            self._run_landmarks = lambda x: session.run(None, {input_name: x})
         self._tracked = None  # TrackedRect of the face while tracking
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
@@ -147,9 +158,7 @@ class HeadTracker:
         """Run the landmark model on ``rect``: (468, 3) pixel points and presence score."""
         crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE)
         crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-        points, presence = self._session.run(
-            None, {self._input_name: crop[None].astype(np.float32) / 255.0}
-        )
+        points, presence = self._run_landmarks(crop[None].astype(np.float32) / 255.0)
         points = points.reshape(-1, 3)
         xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
         z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE)

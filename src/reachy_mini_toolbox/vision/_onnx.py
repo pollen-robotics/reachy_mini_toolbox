@@ -50,6 +50,39 @@ def make_session(path, num_threads=1):
     return ort.InferenceSession(path, options, providers=["CPUExecutionProvider"])
 
 
+class LiteRTModel:
+    """A TFLite model run with LiteRT, called like ``session.run`` with one input.
+
+    Returns the outputs in the model's own order, as numpy arrays.
+    """
+
+    def __init__(self, path, num_threads=1):
+        """Load the model at ``path`` with ``num_threads`` CPU threads (0 for all cores)."""
+        from ai_edge_litert.interpreter import Interpreter
+
+        self._interpreter = Interpreter(
+            model_path=path, num_threads=num_threads or None
+        )
+        self._interpreter.allocate_tensors()
+        self._input = self._interpreter.get_input_details()[0]["index"]
+        self._outputs = [o["index"] for o in self._interpreter.get_output_details()]
+
+    def __call__(self, x):
+        """Run the model on the input ``x``."""
+        self._interpreter.set_tensor(self._input, x)
+        self._interpreter.invoke()
+        return [self._interpreter.get_tensor(i) for i in self._outputs]
+
+
+def has_litert():
+    """Tell whether LiteRT (``ai-edge-litert``) is installed."""
+    try:
+        import ai_edge_litert.interpreter  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def normalize_angle(angle):
     """Wrap an angle in radians to [-pi, pi)."""
     return angle - 2 * np.pi * np.floor((angle + np.pi) / (2 * np.pi))

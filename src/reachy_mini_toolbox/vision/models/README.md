@@ -1,8 +1,11 @@
-# Bundled model
+# Bundled models
 
-`face_landmark.onnx` is MediaPipe's lite face landmark model (the 468-point face
-mesh used by the legacy MediaPipe Face Mesh solution), converted to ONNX.
-Its weights are Google's, unchanged.
+`face_landmark.tflite` is MediaPipe's lite face landmark model (the 468-point face
+mesh used by the legacy MediaPipe Face Mesh solution), unchanged. It runs with LiteRT
+(`ai-edge-litert`), about 1.6 times faster than its ONNX conversion on a Raspberry Pi CM4.
+
+`face_landmark.onnx` is the same model converted to ONNX, for platforms where LiteRT has
+no wheels (Python 3.10 and older, Intel Macs). Its weights are Google's, unchanged.
 
 - Source: `face_landmark.tflite` from https://storage.googleapis.com/mediapipe-assets/face_landmark.tflite
   (SHA-256 `1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814`)

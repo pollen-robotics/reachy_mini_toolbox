@@ -1,4 +1,4 @@
-"""Locate the ONNX models used by the trackers, downloading them on first use."""
+"""Locate the models used by the trackers, downloading them on first use."""
 
 import hashlib
 import os
@@ -33,7 +33,7 @@ _REMOTE_MODELS = {
 }
 
 # Models shipped inside the package (see models/README.md).
-_BUNDLED_MODELS = {"face_landmark.onnx"}
+_BUNDLED_MODELS = {"face_landmark.tflite", "face_landmark.onnx"}
 
 
 def _cache_dir() -> Path:
