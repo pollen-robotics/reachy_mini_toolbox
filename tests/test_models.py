@@ -23,7 +23,7 @@ def test_download_arguments(monkeypatch):
     )
     _models.get_model_path("face_landmark.tflite")
     repo_id, filename, revision = _models._HUB_MODELS["face_landmark.tflite"]
-    assert calls == [((repo_id, filename), {"revision": revision})]
+    assert calls == [((repo_id, filename), {"revision": revision, "token": False})]
 
 
 def test_unknown_model():
