@@ -1,7 +1,8 @@
 # Models
 
-All models are downloaded on first use from the Hugging Face Hub, pinned by revision and
-checked by SHA-256 (see `../_models.py`), then cached (see `REACHY_MINI_TOOLBOX_CACHE`).
+All models are downloaded on first use from the Hugging Face Hub with `huggingface_hub`,
+each pinned to a commit (see `../_models.py`), into the Hugging Face cache (see
+`HF_HUB_CACHE`). Once cached, they load without the network.
 
 | Model | Repository | License |
 |---|---|---|

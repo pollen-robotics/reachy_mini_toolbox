@@ -81,7 +81,7 @@ class HeadTracker:
     ):
         """Initialize the Head Tracker.
 
-        Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
+        Models are downloaded once from the Hugging Face Hub and cached.
 
         Args:
             tracking: Follow the face from one frame to the next instead of

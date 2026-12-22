@@ -115,7 +115,7 @@ class HandTracker:
     ):
         """Initialize the Hand Tracker.
 
-        Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
+        Models are downloaded once from the Hugging Face Hub and cached.
 
         Args:
             nb_hands: Maximum number of hands to detect. Same as ``num_hands``,
