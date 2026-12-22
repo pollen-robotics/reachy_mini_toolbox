@@ -59,6 +59,9 @@ RING_FINGER_MCP = HandLandmark.RING_FINGER_MCP
 
 _PALM_INPUT_SIZE = 192
 _LANDMARK_INPUT_SIZE = 224
+# MediaPipe divides the hand landmark depth by this, so that z has about the
+# scale of x (kLandmarksNormalizeZ in its hand landmarks graph).
+_NORMALIZE_Z = 0.4
 _PALM_SCORE = 0.5
 _PALM_NMS = 0.3
 # Landmarks used to place the crop of the next frame (MediaPipe's partial hand).
@@ -215,7 +218,7 @@ class HandTracker:
         )
         points = points.reshape(21, 3)
         xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
-        z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE)
+        z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE) / _NORMALIZE_Z
         return np.c_[xy, z], float(np.ravel(presence)[0])
 
     @staticmethod
