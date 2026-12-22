@@ -68,6 +68,7 @@ class GestureRecognizer(HandTracker):
         presence_threshold=0.5,
         max_rate=None,
         background=False,
+        search_rate=None,
     ):
         """Initialize the Gesture Recognizer.
 
@@ -88,6 +89,9 @@ class GestureRecognizer(HandTracker):
                 latest result (empty until the first frame is processed).
                 Call ``close()`` or use the recognizer as a context manager
                 to stop it.
+            search_rate: While fewer hands than requested are tracked, run the
+                palm detector at most this many times per second instead of on
+                every call, see ``HandTracker``.
 
         """
         super().__init__(
@@ -97,6 +101,7 @@ class GestureRecognizer(HandTracker):
             presence_threshold=presence_threshold,
             max_rate=max_rate,
             background=background,
+            search_rate=search_rate,
         )
         self._embedder = LiteRTModel(
             get_model_path("gesture_embedder.tflite"), num_threads

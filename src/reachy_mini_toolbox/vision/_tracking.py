@@ -6,8 +6,6 @@ import numpy as np
 
 from reachy_mini_toolbox.vision._utils import TrackedRect, normalize_angle
 
-_REDETECT_EVERY = 10  # frames
-_SEARCH_RATE = 2.0
 _LOST_GRACE = 0.5  # seconds
 
 
@@ -41,45 +39,34 @@ class RoiTracker:
     first), ``_landmarks(img, rect)`` (object and presence score) and
     ``_next_rect(found)``.
 
+    While fewer objects than ``max_objects`` are tracked, the detector runs on
+    every call, or at most ``search_rate`` times per second if set, except for
+    ``_LOST_GRACE`` seconds after a loss.
     ``refine_detections`` reruns the landmarks on a new object's own crop.
     ``roi_hold`` keeps the last crop while it changes by less than this fraction.
     """
 
+    search_rate = None
     refine_detections = False
     roi_hold = 0.0
 
     def _init_tracking(self):
         """Reset the tracking state."""
         self._tracked = []  # TrackedRect of each object while tracking
-        self._frames_since_detection = 0
         self._next_search = 0.0
         self._lost_until = 0.0  # end of the grace period after a loss
 
     def _track(self, img):
         """Return the objects found in ``img``, tracked ones first."""
         now = time.monotonic()
-        tracked = [(t.predict(now), t) for t in self._tracked] if self.tracking else []
-        self._frames_since_detection += 1
-        if self.tracking and not tracked and now < self._next_search:
-            return []  # nothing in view: wait before running the detector again
-        if not tracked or (
-            len(tracked) < self.max_objects
-            and self._frames_since_detection >= _REDETECT_EVERY
-        ):
-            self._frames_since_detection = 0
-            if now >= self._lost_until:
-                self._next_search = now + 1.0 / _SEARCH_RATE
-            for rect in self._detect(img):
-                if len(tracked) >= self.max_objects:
-                    break
-                if not _overlaps(rect, [r for r, _ in tracked]):
-                    tracked.append((rect, None))
-
         objects, next_tracked = [], []
-        for rect, previous in tracked:
+        velocity = (0.0, 0.0)  # given to objects found again after a loss
+
+        def add(rect, previous):
+            """Run the landmark model on ``rect``; tell whether an object is there."""
             found, presence = self._landmarks(img, rect)
             if presence < self.presence_threshold:
-                continue
+                return False
             next_rect = self._next_rect(found)
             if (
                 self.refine_detections
@@ -93,23 +80,32 @@ class RoiTracker:
                     next_rect = self._next_rect(found)
             if previous is not None and _close(rect, next_rect, self.roi_hold):
                 next_rect = rect
-            if _overlaps(next_rect, [t.rect for t in next_tracked]):
-                continue  # two crops converged on the same object
-            objects.append(found)
-            next_tracked.append(
-                previous.follow(next_rect, now)
-                if previous is not None
-                else TrackedRect(next_rect, now)
-            )
+            if not _overlaps(next_rect, [t.rect for t in next_tracked]):
+                objects.append(found)  # else two crops converged on one object
+                next_tracked.append(
+                    previous.follow(next_rect, now)
+                    if previous is not None
+                    else TrackedRect(next_rect, now, velocity)
+                )
+            return True
 
-        if self.tracking and self._tracked and not objects:
-            velocity = self._tracked[0].velocity
-            self._tracked = []
-            self._next_search = 0.0
-            self._lost_until = now + _LOST_GRACE
-            objects = self._track(img)
-            for t in self._tracked:
-                t.velocity = velocity
-            return objects
+        for previous in self._tracked:
+            if not add(previous.predict(now), previous):
+                velocity = previous.velocity
+                self._next_search = 0.0
+                self._lost_until = now + _LOST_GRACE
+
+        throttled = self.tracking and self.search_rate is not None
+        if len(next_tracked) < self.max_objects and not (
+            throttled and now < self._next_search
+        ):
+            if throttled and now >= self._lost_until:
+                self._next_search = now + 1.0 / self.search_rate
+            for rect in self._detect(img):
+                if len(next_tracked) >= self.max_objects:
+                    break
+                if not _overlaps(rect, [t.rect for t in next_tracked]):
+                    add(rect, None)
+
         self._tracked = next_tracked if self.tracking else []
         return objects

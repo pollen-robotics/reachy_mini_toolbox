@@ -33,7 +33,7 @@ eye_center, roll = tracker.get_head_position(frame)  # a BGR frame from the came
 
 - The models are downloaded from the Hugging Face Hub on first use, then cached. See
   [the models](src/reachy_mini_toolbox/vision/models/README.md).
-- The face tracker, the gesture recognizer and the pose landmarker need LiteRT, which has no wheels for Python < 3.11 or Intel Macs.
+- The face tracker, the gesture recognizer and the pose landmarker need LiteRT, which has no wheels for Intel Macs.
 
 ## Examples
 

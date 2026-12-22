@@ -93,6 +93,7 @@ class HandTracker(RoiTracker):
         max_rate=None,
         background=False,
         num_hands=None,
+        search_rate=None,
     ):
         """Initialize the Hand Tracker.
 
@@ -121,11 +122,19 @@ class HandTracker(RoiTracker):
                 ``close()`` or use the tracker as a context manager to stop it.
             num_hands: Maximum number of hands to detect, MediaPipe's name for
                 ``nb_hands``. When given, it is used instead of ``nb_hands``.
+            search_rate: While fewer hands than requested are tracked, run the
+                palm detector at most this many times per second instead of on
+                every call, except for half a second after losing a hand. On a
+                Raspberry Pi CM4 at 10 fps, 2 cuts the CPU of an empty view from
+                a whole core to about a fifth of one; a hand coming into view is
+                then found within ``1 / search_rate`` seconds. Only used with
+                ``tracking``.
 
         """
         self.num_hands = nb_hands if num_hands is None else num_hands
         self.tracking = tracking
         self.presence_threshold = presence_threshold
+        self.search_rate = search_rate
         self._palm = make_session(
             get_model_path("palm_detection_lite_int8.onnx"), num_threads
         )

@@ -8,7 +8,7 @@ version = "1.2.0"
 authors = [{ name = "Pollen Robotics", email = "contact@pollen-robotics.com" }]
 description = ""
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.11"
 dependencies = []
 
 
@@ -19,8 +19,8 @@ vision = [
     "numpy",
     "onnxruntime>=1.16,<2",
     "opencv-python>=4.5",
-    # No wheels for Python < 3.11 or Intel Macs: only the hand tracker runs there.
-    "ai-edge-litert; python_version >= '3.11' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
+    # No wheels for Intel Macs: only the hand tracker runs there.
+    "ai-edge-litert; sys_platform != 'darwin' or platform_machine != 'x86_64'",
 ]
 moves = ["soundfile==0.13.1", "sounddevice==0.5.1"]
 
