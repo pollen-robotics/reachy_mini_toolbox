@@ -49,8 +49,8 @@ def test_gesture_is_independent_of_the_frame_shape():
     recognizer = GestureRecognizer.__new__(GestureRecognizer)  # skip the hand models
     from reachy_mini_toolbox.vision._utils import LiteRTModel
 
-    recognizer._embedder = LiteRTModel(_model("gesture_embedder.tflite"))
-    recognizer._classifier = LiteRTModel(_model("canned_gesture_classifier.tflite"))
+    recognizer._embedder = LiteRTModel(_model("gesture_embedder.tflite"), 1)
+    recognizer._classifier = LiteRTModel(_model("canned_gesture_classifier.tflite"), 1)
     rng = np.random.default_rng(1)
     hand = _Hand(rng.random((21, 3)) * 100 + 200, 0.9, rng.random((21, 3)) * 0.1)
     wide = recognizer._gesture(hand, 1280, 720)

@@ -16,12 +16,10 @@ _HUB_MODELS = {
     ),
     "gesture_embedder.tflite": (
         "pollen-robotics/gesture_recognizer_mediapipe",
-        "gesture_embedder.tflite",
         "cd0634d3ba7783b62581e7a03d9b2b6667a69ca6",
     ),
     "canned_gesture_classifier.tflite": (
         "pollen-robotics/gesture_recognizer_mediapipe",
-        "canned_gesture_classifier.tflite",
         "cd0634d3ba7783b62581e7a03d9b2b6667a69ca6",
     ),
     # Keep in sync with the reachy_mini daemon's face tracking.
