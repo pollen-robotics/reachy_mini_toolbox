@@ -14,26 +14,12 @@ except ImportError as e:
     ) from e
 
 
-class NormalizedLandmark(NamedTuple):
-    """One landmark in the image, with the fields of MediaPipe's ``NormalizedLandmark``.
-
-    ``x`` and ``y`` are normalized to [0, 1] in the image, ``z`` is in the scale
-    of ``x``. ``visibility`` (the probability that the point is in view and not
-    hidden) and ``presence`` (that it is in the frame) are None when the model
-    does not give them.
-    """
-
-    x: float
-    y: float
-    z: float
-    visibility: Optional[float] = None
-    presence: Optional[float] = None
-
-
 class Landmark(NamedTuple):
-    """One landmark in the world, in meters, with the fields of MediaPipe's ``Landmark``.
+    """One landmark, with the fields of MediaPipe's landmarks.
 
-    ``visibility`` and ``presence`` are as in ``NormalizedLandmark``.
+    As a ``Landmark``, it is in the world, in meters. ``visibility`` (the
+    probability that the point is in view and not hidden) and ``presence``
+    (that it is in the frame) are None when the model does not give them.
     """
 
     x: float
@@ -41,6 +27,12 @@ class Landmark(NamedTuple):
     z: float
     visibility: Optional[float] = None
     presence: Optional[float] = None
+
+
+class NormalizedLandmark(Landmark):
+    """A ``Landmark`` in the image: ``x`` and ``y`` in [0, 1], ``z`` in the scale of ``x``."""
+
+    __slots__ = ()
 
 
 class LandmarkList(list):
