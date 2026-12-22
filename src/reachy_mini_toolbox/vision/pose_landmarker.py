@@ -35,6 +35,14 @@ _DETECTION_NMS = 0.3  # MediaPipe's min_suppression_threshold
 _ROI_SCALE = 1.25  # the crop is this much larger than the detected body circle
 _HEATMAP_KERNEL = 7  # MediaPipe refines landmarks in this window of the heatmap
 _HEATMAP_MIN_CONFIDENCE = 0.5
+# Outputs of the landmark model used here, told apart by their size: Google's
+# model also has a segmentation mask, which is not used.
+_LANDMARK_OUTPUTS = {
+    39 * 5: "landmarks",
+    1: "presence",
+    64 * 64 * 39: "heatmap",
+    39 * 3: "world",
+}
 
 
 class PoseLandmark(IntEnum):
@@ -164,6 +172,22 @@ def _weighted_nms(boxes, keypoints, scores, threshold):
     return merged
 
 
+def _output_indices(shapes):
+    """Return the index of each used output of the landmark model, from their shapes.
+
+    The heatmap is optional: without it, landmarks are not refined.
+    """
+    outputs = {}
+    for i, shape in enumerate(shapes):
+        name = _LANDMARK_OUTPUTS.get(int(np.prod(shape)))
+        if name:
+            outputs[name] = i
+    missing = {"landmarks", "presence", "world"} - set(outputs)
+    if missing:
+        raise ValueError(f"The pose landmark model has no {sorted(missing)} output")
+    return outputs
+
+
 def _refine_with_heatmap(points, heatmap):
     """Move landmarks to the center of their heatmap peak, as MediaPipe does.
 
@@ -230,7 +254,7 @@ class PoseLandmarker(RoiTracker):
         self._detector = LiteRTModel(
             get_model_path("pose_detector.tflite"), num_threads
         )
-        self._landmarker = LiteRTModel(
+        self._load_landmarker(
             get_model_path("pose_landmarks_detector.tflite"), num_threads
         )
         self._anchors = _detector_anchors()
@@ -288,17 +312,25 @@ class PoseLandmarker(RoiTracker):
             for k in _weighted_nms(boxes, keypoints, scores[keep], _DETECTION_NMS)
         ]
 
+    def _load_landmarker(self, path, num_threads):
+        """Load the landmark model at ``path`` and find its outputs."""
+        self._landmarker = LiteRTModel(path, num_threads)
+        self._outputs = _output_indices(self._landmarker.output_shapes)
+
     def _landmarks(self, img, rect):
         """Run the landmark model on ``rect``: a ``_Pose`` and the presence score."""
         # Outside the image, the crop repeats its edge pixels, as in MediaPipe.
         crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE, replicate=True)
         crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-        raw, presence, _, heatmap, world = self._landmarker(
-            crop[None].astype(np.float32) / 255.0
+        outputs = self._landmarker(crop[None].astype(np.float32) / 255.0)
+        raw, presence, world = (
+            outputs[self._outputs[name]] for name in ("landmarks", "presence", "world")
         )
         raw = raw.reshape(-1, 5)
         points = raw[:, :3] / _LANDMARK_INPUT_SIZE
-        points = _refine_with_heatmap(points, heatmap[0])
+        if "heatmap" in self._outputs:
+            heatmap = outputs[self._outputs["heatmap"]]
+            points = _refine_with_heatmap(points, heatmap[0])
         xy = (points[:, :2] * _LANDMARK_INPUT_SIZE) @ to_image[:, :2].T + to_image[:, 2]
         z = points[:, 2] * rect[2]
         # World landmarks come in the crop's axes: rotate them as the image's,

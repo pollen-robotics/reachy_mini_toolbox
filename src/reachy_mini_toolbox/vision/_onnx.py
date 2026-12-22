@@ -72,7 +72,9 @@ class LiteRTModel:
         )
         self._interpreter.allocate_tensors()
         self._inputs = [d["index"] for d in self._interpreter.get_input_details()]
-        self._outputs = [o["index"] for o in self._interpreter.get_output_details()]
+        details = self._interpreter.get_output_details()
+        self._outputs = [o["index"] for o in details]
+        self.output_shapes = [tuple(o["shape"]) for o in details]
 
     def __call__(self, *inputs):
         """Run the model on ``inputs``, one array per model input."""
