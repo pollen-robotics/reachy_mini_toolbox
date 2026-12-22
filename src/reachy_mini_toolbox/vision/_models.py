@@ -51,4 +51,4 @@ def get_model_path(name: str) -> str:
             f"Unknown model {name!r}, expected one of {sorted(_HUB_MODELS)}"
         )
     repo_id, filename, revision = _HUB_MODELS[name]
-    return hf_hub_download(repo_id, filename, revision=revision)
+    return hf_hub_download(repo_id, filename, revision=revision, token=False)
