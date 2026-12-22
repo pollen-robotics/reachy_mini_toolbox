@@ -86,10 +86,9 @@ class HeadTracker(RoiTracker):
             search_rate: While no face is tracked, run the face detector at
                 most this many times per second instead of on every call,
                 except for half a second after losing the face. On a Raspberry
-                Pi CM4 at 10 fps, 2 cuts the CPU of an empty view from about 80%
-                of a core to about a fifth of one; a face coming into view is
-                then found within ``1 / search_rate`` seconds. Only used with
-                ``tracking``.
+                Pi CM4 at 10 fps, 2 cuts the CPU of an empty view from 1.6 cores
+                to about a third of one; a face coming into view is then found
+                within ``1 / search_rate`` seconds. Only used with ``tracking``.
 
         """
         self.tracking = tracking
