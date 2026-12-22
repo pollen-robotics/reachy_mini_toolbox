@@ -1,4 +1,4 @@
-"""Shared helpers for the ONNX trackers: inference sessions, landmarks and rotated crops."""
+"""Shared helpers of the trackers: landmarks, model runtimes, rotated crops and tracked rects."""
 
 from typing import NamedTuple, Optional
 
