@@ -44,7 +44,11 @@ class PoseEstimator:
 
         x = eye_center[0] * max_x
         y = eye_center[1] * max_y
-        roll = np.arctan2(right_eye[1] - left_eye[1], right_eye[0] - left_eye[0])
+        # Measured in pixels: in [-1, 1] image coordinates, the roll would be
+        # overstated on a non-square frame.
+        roll = np.arctan2(
+            (right_eye[1] - left_eye[1]) * h, (right_eye[0] - left_eye[0]) * w
+        )
 
         pose = np.eye(4)
 

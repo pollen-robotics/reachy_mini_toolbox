@@ -25,6 +25,7 @@ class Landmark(NamedTuple):
 class LandmarkList(list):
     """A list of ``Landmark``, also readable as ``landmarks.landmark[i]``.
 
+    ``image_size`` is the (width, height) of the frame, in pixels.
     ``landmark`` is the attribute of MediaPipe's landmark lists, so code written
     for MediaPipe reads these landmarks unchanged.
     """
@@ -129,9 +130,11 @@ def rect_around(points, angle, scale, shift_y=0.0):
 
 def to_landmarks(points, width, height):
     """Convert (N, 3) pixel points to a ``LandmarkList`` of normalized ``Landmark``."""
-    return LandmarkList(
+    landmarks = LandmarkList(
         Landmark(x / width, y / height, z / width) for x, y, z in points
     )
+    landmarks.image_size = (width, height)
+    return landmarks
 
 
 # Longest gap over which a tracked crop is moved along its velocity.

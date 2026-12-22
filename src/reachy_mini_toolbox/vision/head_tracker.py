@@ -53,6 +53,18 @@ def _landmark(face_landmarks, index):
     return face_landmarks[index]
 
 
+def _roll(left_eye, right_eye, width, height):
+    """Return the angle of the eye line, in pixels, from eyes in [-1, 1] image coordinates.
+
+    Image coordinates are scaled differently along x and y on a non-square
+    frame: measuring in them would overstate the roll (33 degrees for a real
+    20 on a 16:9 frame).
+    """
+    return np.arctan2(
+        (right_eye[1] - left_eye[1]) * height, (right_eye[0] - left_eye[0]) * width
+    )
+
+
 class HeadTracker:
     """Head Tracker estimating the eye center and head roll from face landmarks."""
 
@@ -237,7 +249,7 @@ class HeadTracker:
         return to_landmarks(points, w, h)
 
     def _eyes(self, img):
-        """Return the outer eye corners in [-1, 1] image coordinates, or None.
+        """Return the outer eye corners in [-1, 1] image coordinates and the frame size, or None.
 
         Reads the two eye corners straight from the model output, without
         building the 468 landmark objects of ``get_face_landmarks``.
@@ -249,13 +261,13 @@ class HeadTracker:
         size = np.array((w, h))
         left_eye = points[LEFT_EYE, :2] / size * 2 - 1
         right_eye = points[RIGHT_EYE, :2] / size * 2 - 1
-        return left_eye, right_eye
+        return left_eye, right_eye, w, h
 
     def get_eyes(self, img):
         """Get the coordinates of the eyes from the image."""
         eyes = self._eyes(img)
         if eyes is not None:
-            return eyes
+            return eyes[:2]
 
         return None, None
 
@@ -275,19 +287,23 @@ class HeadTracker:
         return eye_center
 
     def get_roll(self, face_landmarks):
-        """Calculate the roll of the head based on eye positions."""
-        left_eye, right_eye = self.get_eyes_from_landmarks(face_landmarks)
-        roll = np.arctan2(right_eye[1] - left_eye[1], right_eye[0] - left_eye[0])
+        """Calculate the roll of the head based on eye positions.
 
-        return roll
+        The angle is measured in pixels, so it is the true head roll whatever
+        the shape of the frame. Landmarks without a frame size (MediaPipe's)
+        are taken as from a square frame.
+        """
+        left_eye, right_eye = self.get_eyes_from_landmarks(face_landmarks)
+        width, height = getattr(face_landmarks, "image_size", (1, 1))
+        return _roll(left_eye, right_eye, width, height)
 
     def get_head_position(self, img):
         """Get the head position and roll from the image."""
         eyes = self._eyes(img)
         if eyes is not None:
-            left_eye, right_eye = eyes
+            left_eye, right_eye, width, height = eyes
             eye_center = np.mean([left_eye, right_eye], axis=0)  # [-1, 1] [-1, 1]
-            roll = np.arctan2(right_eye[1] - left_eye[1], right_eye[0] - left_eye[0])
+            roll = _roll(left_eye, right_eye, width, height)
 
             return eye_center, roll
 
