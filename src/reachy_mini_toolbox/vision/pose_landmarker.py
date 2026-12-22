@@ -218,7 +218,7 @@ class PoseLandmarker(RoiTracker):
     ):
         """Initialize the Pose Landmarker.
 
-        Models are downloaded once and cached, see ``REACHY_MINI_TOOLBOX_CACHE``.
+        Models are downloaded once from the Hugging Face Hub and cached.
 
         Args:
             num_poses: Maximum number of people to detect, as in MediaPipe.

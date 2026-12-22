@@ -1,14 +1,15 @@
 # Models
 
-All models are downloaded on first use from the Hugging Face Hub, pinned by revision and
-checked by SHA-256 (see `../_models.py`), then cached (see `REACHY_MINI_TOOLBOX_CACHE`).
+All models are downloaded on first use from the Hugging Face Hub with `huggingface_hub`,
+each pinned to a commit (see `../_models.py`), into the Hugging Face cache (see
+`HF_HUB_CACHE`). Once cached, they load without the network.
 
 | Model | Repository | License |
 |---|---|---|
 | MediaPipe face landmarks (lite) | `pollen-robotics/face_landmark_mediapipe_lite` | Apache-2.0 |
 | MediaPipe gesture embedder and classifier | `pollen-robotics/gesture_recognizer_mediapipe` | Apache-2.0 |
 | YuNet face detector (dynamic-input export) | `pollen-robotics/face_detection_yunet_2026may` | MIT |
-| MediaPipe pose detector (lite) | `litert-community/MediaPipe-PoseLandmarker-Lite` (Google), taken out of the task | Apache-2.0 |
+| MediaPipe pose detector (lite) | `pollen-robotics/pose_landmarker_lite_noseg` | Apache-2.0 |
 | MediaPipe pose landmarks (lite), without segmentation | `pollen-robotics/pose_landmarker_lite_noseg` | Apache-2.0 |
 | MediaPipe palm detection (lite), int8 | `pollen-robotics/hand_tracking_mediapipe_lite_int8` | Apache-2.0 |
 | MediaPipe hand landmarks (lite), int8 | `pollen-robotics/hand_tracking_mediapipe_lite_int8` | Apache-2.0 |
@@ -47,8 +48,9 @@ in that repository. They run with LiteRT.
 
 The two pose models run with LiteRT:
 
-- **Pose detector:** `pose_detector.tflite`, taken unchanged out of Google's
-  `pose_landmarker_lite.task` (BlazePose GHUM Lite) from
+- **Pose detector:** `pose_detector.tflite`, Google's, unchanged, hosted as a single file
+  in https://huggingface.co/pollen-robotics/pose_landmarker_lite_noseg (revision `9b095c4`)
+  because Google publishes it only inside its `pose_landmarker_lite.task` (BlazePose GHUM Lite) from
   https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite (revision `105f65f`,
   SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`), byte-identical to
   https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task.
@@ -56,7 +58,7 @@ The two pose models run with LiteRT:
   `[1, 224, 224, 3]` RGB in [-1, 1]; outputs 2254 boxes `[1, 2254, 12]` (box and 4 keypoints) and
   their scores `[1, 2254, 1]`.
 - **Pose landmarks:** `pose_landmarks_detector_lite_noseg.tflite` from
-  https://huggingface.co/pollen-robotics/pose_landmarker_lite_noseg (revision `3c4539b`, SHA-256
+  the same repository (revision `9b095c4`, SHA-256
   `540706e4398777bc907a0c1bee3b777725de310ccfff59c8aa51f1c8b5ec2db7`): the landmark model of the
   same task, with its segmentation branch removed by Pollen Robotics. No weights changed, and its
   other outputs are identical to the original's. The model card gives the script that rebuilds it.
