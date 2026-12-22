@@ -8,19 +8,13 @@ except ImportError as e:
         "'pip install reachy_mini_toolbox[vision]'."
     ) from e
 
-# Models on the Hugging Face Hub: (repository, file, commit). A commit is fixed,
-# so each model is always the same file. They are downloaded once into the
-# Hugging Face cache (see HF_HUB_CACHE), and read from it without the network.
+# (repository, file, commit). Provenance in models/README.md.
 _HUB_MODELS = {
-    # MediaPipe's lite face landmark model (Apache-2.0), the legacy 468-point face
-    # mesh, unchanged: Google publishes it only outside the Hub.
     "face_landmark.tflite": (
         "pollen-robotics/face_landmark_mediapipe_lite",
         "face_landmark.tflite",
         "73b6a7f2a22104b14016a3c6ce804844a94b7611",
     ),
-    # MediaPipe's gesture embedder and canned classifier (Apache-2.0), unchanged:
-    # Google publishes them only inside its gesture_recognizer.task.
     "gesture_embedder.tflite": (
         "pollen-robotics/gesture_recognizer_mediapipe",
         "gesture_embedder.tflite",
@@ -31,16 +25,12 @@ _HUB_MODELS = {
         "canned_gesture_classifier.tflite",
         "cd0634d3ba7783b62581e7a03d9b2b6667a69ca6",
     ),
-    # YuNet face detector (MIT), dynamic-input export: the same file and revision
-    # as reachy_mini's daemon-side face tracking.
+    # Keep in sync with the reachy_mini daemon's face tracking.
     "face_detection_yunet_2026may.onnx": (
         "pollen-robotics/face_detection_yunet_2026may",
         "face_detection_yunet_2026may.onnx",
         "2b8e922362946a0db67e861bae0f77826980effd",
     ),
-    # MediaPipe palm_detection_lite and hand_landmark_lite (Apache-2.0), from the
-    # OpenCV Zoo's ONNX conversions, quantized to int8 by Pollen Robotics: see the
-    # model card for how, and how they compare with the float models.
     "palm_detection_lite_int8.onnx": (
         "pollen-robotics/hand_tracking_mediapipe_lite_int8",
         "palm_detection_lite_int8.onnx",

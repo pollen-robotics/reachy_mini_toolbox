@@ -21,8 +21,7 @@ how they compare with the float models, and the repository's `scripts/` rebuilds
 `face_landmark.tflite` is MediaPipe's lite face landmark model (the 468-point face
 mesh used by the legacy MediaPipe Face Mesh solution), unchanged, hosted on the Hub
 because Google publishes it only at
-https://storage.googleapis.com/mediapipe-assets/face_landmark.tflite (SHA-256
-`1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814`, Copyright Google
+https://storage.googleapis.com/mediapipe-assets/face_landmark.tflite (Copyright Google
 LLC). It runs with LiteRT (`ai-edge-litert`), about 1.6 times faster on a Raspberry Pi
 CM4 than its ONNX conversion with onnxruntime, for the same landmarks. Input: float32
 `[1, 192, 192, 3]`, RGB in [0, 1]. Outputs: `[1, 1, 1, 1404]`, 468 x (x, y, z) in input
@@ -32,8 +31,7 @@ pixels; `[1, 1, 1, 1]`, face presence logit.
 models of MediaPipe's gesture recognizer, unchanged, hosted on the Hub because Google
 publishes them only inside its `hand_gesture_recognizer.task`, itself inside
 `gesture_recognizer.task` from https://huggingface.co/litert-community/MediaPipe-GestureRecognizer
-(revision `cdc67a5`, SHA-256 `97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482`),
-byte-identical to
+(revision `cdc67a5`), byte-identical to
 https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task.
 Copyright Google LLC; model card: `model_card_hand_gesture_classification_with_faireness_2022.pdf`
 in that repository. They run with LiteRT.

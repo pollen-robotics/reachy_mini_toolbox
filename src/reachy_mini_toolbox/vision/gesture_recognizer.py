@@ -25,7 +25,7 @@ from reachy_mini_toolbox.vision._onnx import (
 )
 from reachy_mini_toolbox.vision.hand_tracker import HandTracker
 
-# Labels of the canned classifier, in its output order (its labels.txt).
+# Must match the classifier's output order (its packed labels.txt).
 GESTURES = (
     "None",
     "Closed_Fist",
@@ -36,7 +36,7 @@ GESTURES = (
     "Victory",
     "ILoveYou",
 )
-# Handedness labels of MediaPipe's hand model: index 0 is a right hand.
+# Index 0 is a right hand in MediaPipe's hand model.
 _HANDEDNESS = ("Right", "Left")
 
 
@@ -118,8 +118,7 @@ class GestureRecognizer(HandTracker):
 
     def _gesture(self, hand, width, height):
         """Return the scores of the gestures of one hand, in ``GESTURES`` order."""
-        # Normalized landmarks, with MediaPipe's aspect ratio correction: x and
-        # y in the same unit, centered on the image.
+        # MediaPipe's aspect ratio correction: x and y in the same unit.
         scale = max(width, height)
         points = hand.points / (scale, scale, width)
         points[:, :2] += (0.5 - width / (2 * scale), 0.5 - height / (2 * scale))
