@@ -23,8 +23,7 @@ how they compare with the float models, and the repository's `scripts/` rebuilds
 `face_landmark.tflite` is MediaPipe's lite face landmark model (the 468-point face
 mesh used by the legacy MediaPipe Face Mesh solution), unchanged, hosted on the Hub
 because Google publishes it only at
-https://storage.googleapis.com/mediapipe-assets/face_landmark.tflite (SHA-256
-`1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814`, Copyright Google
+https://storage.googleapis.com/mediapipe-assets/face_landmark.tflite (Copyright Google
 LLC). It runs with LiteRT (`ai-edge-litert`), about 1.6 times faster on a Raspberry Pi
 CM4 than its ONNX conversion with onnxruntime, for the same landmarks. Input: float32
 `[1, 192, 192, 3]`, RGB in [0, 1]. Outputs: `[1, 1, 1, 1404]`, 468 x (x, y, z) in input
@@ -34,8 +33,7 @@ pixels; `[1, 1, 1, 1]`, face presence logit.
 models of MediaPipe's gesture recognizer, unchanged, hosted on the Hub because Google
 publishes them only inside its `hand_gesture_recognizer.task`, itself inside
 `gesture_recognizer.task` from https://huggingface.co/litert-community/MediaPipe-GestureRecognizer
-(revision `cdc67a5`, SHA-256 `97952348cf6a6a4915c2ea1496b4b37ebabc50cbbf80571435643c455f2b0482`),
-byte-identical to
+(revision `cdc67a5`), byte-identical to
 https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task.
 Copyright Google LLC; model card: `model_card_hand_gesture_classification_with_faireness_2022.pdf`
 in that repository. They run with LiteRT.
@@ -51,15 +49,13 @@ The two pose models run with LiteRT:
 - **Pose detector:** `pose_detector.tflite`, Google's, unchanged, hosted as a single file
   in https://huggingface.co/pollen-robotics/pose_landmarker_lite_noseg (revision `9b095c4`)
   because Google publishes it only inside its `pose_landmarker_lite.task` (BlazePose GHUM Lite) from
-  https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite (revision `105f65f`,
-  SHA-256 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`), byte-identical to
+  https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite (revision `105f65f`), byte-identical to
   https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task.
-  SHA-256 `46837eb883e6ec75b52c5f5ff6a9b78bd35e66c13f95e8c3566c582d146cb1d9`. Input
+  Input
   `[1, 224, 224, 3]` RGB in [-1, 1]; outputs 2254 boxes `[1, 2254, 12]` (box and 4 keypoints) and
   their scores `[1, 2254, 1]`.
 - **Pose landmarks:** `pose_landmarks_detector_lite_noseg.tflite` from
-  the same repository (revision `9b095c4`, SHA-256
-  `540706e4398777bc907a0c1bee3b777725de310ccfff59c8aa51f1c8b5ec2db7`): the landmark model of the
+  the same repository (revision `9b095c4`): the landmark model of the
   same task, with its segmentation branch removed by Pollen Robotics. No weights changed, and its
   other outputs are identical to the original's. The model card gives the script that rebuilds it.
   Input `[1, 256, 256, 3]` RGB in [0, 1]; outputs 39 landmarks `[1, 195]` (x, y, z, visibility and

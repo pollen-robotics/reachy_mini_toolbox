@@ -38,8 +38,7 @@ _DETECTION_NMS = 0.3  # MediaPipe's min_suppression_threshold
 _ROI_SCALE = 1.25  # the crop is this much larger than the detected body circle
 _HEATMAP_KERNEL = 7  # MediaPipe refines landmarks in this window of the heatmap
 _HEATMAP_MIN_CONFIDENCE = 0.5
-# Outputs of the landmark model used here, told apart by their size: Google's
-# model also has a segmentation mask, which is not used.
+# Told apart by size: Google's original model also has an unused segmentation mask.
 _LANDMARK_OUTPUTS = {
     39 * 5: "landmarks",
     1: "presence",
@@ -202,9 +201,8 @@ def _refine_with_heatmap(points, heatmap):
 class PoseLandmarker(RoiTracker):
     """Pose Landmarker detecting people and their 33 body landmarks."""
 
-    # Keep the crop while it moves by less than 10% of its size: a 1% change
-    # of the crop moves the landmarks by about 4% of the shoulder width, so
-    # following every change makes still people jitter (see RoiTracker).
+    # A 1% crop change moves the landmarks by ~4% of the shoulder width: without
+    # this hold, still people jitter.
     roi_hold = 0.1
 
     def __init__(
@@ -287,8 +285,7 @@ class PoseLandmarker(RoiTracker):
         if len(keep) == 0:
             return []
 
-        # Decode boxes and the 4 keypoints to image pixels. Keypoint 0 is the
-        # center of the hips, keypoint 1 sets the size and rotation of the body.
+        # Keypoint 0 is the hips center; keypoint 1 sets the body size and rotation.
         reg = regressors[0, keep] / size
         anchors = self._anchors[keep]
         offset = np.array([left, top]) / size
@@ -325,8 +322,7 @@ class PoseLandmarker(RoiTracker):
             points = _refine_with_heatmap(points, heatmap[0])
         xy = (points[:, :2] * _LANDMARK_INPUT_SIZE) @ to_image[:, :2].T + to_image[:, 2]
         z = points[:, 2] * rect[2]
-        # World landmarks come in the crop's axes: rotate them as the image's,
-        # as MediaPipe's WorldLandmarkProjectionCalculator does.
+        # World landmarks come in the crop's axes, as in MediaPipe.
         world = world.reshape(-1, 3)[:_NUM_LANDMARKS].copy()
         world[:, :2] = world[:, :2] @ rotation(rect[3]).T
         pose = _Pose(np.c_[xy, z, _sigmoid(raw[:, 3:5])], world)

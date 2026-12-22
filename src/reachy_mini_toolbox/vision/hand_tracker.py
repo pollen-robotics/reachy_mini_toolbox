@@ -68,12 +68,10 @@ RING_FINGER_MCP = HandLandmark.RING_FINGER_MCP
 
 _PALM_INPUT_SIZE = 192
 _LANDMARK_INPUT_SIZE = 224
-# MediaPipe divides the hand landmark depth by this, so that z has about the
-# scale of x (kLandmarksNormalizeZ in its hand landmarks graph).
+# MediaPipe's kLandmarksNormalizeZ: z must be divided by it to match MediaPipe.
 _NORMALIZE_Z = 0.4
 _PALM_SCORE = 0.5
 _PALM_NMS = 0.3
-# Landmarks used to place the crop of the next frame (MediaPipe's partial hand).
 _TRACKING_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
 
 
@@ -195,7 +193,6 @@ class HandTracker(RoiTracker):
         if len(keep) == 0:
             return []
 
-        # Decode boxes and the 7 palm keypoints to image pixels.
         reg = regressors[0, keep] / _PALM_INPUT_SIZE
         anchors = self._anchors[keep]
         offset = np.array([left, top]) / _PALM_INPUT_SIZE
@@ -212,8 +209,6 @@ class HandTracker(RoiTracker):
 
         rects = []
         for i in np.ravel(selected):
-            # Rotate so the wrist -> middle finger direction points up, then
-            # enlarge the palm box to the whole hand, as MediaPipe does.
             angle = _hand_angle(keypoints[i, 0], keypoints[i, 2])
             width, height = sizes[i]
             shift = np.array(
@@ -233,8 +228,7 @@ class HandTracker(RoiTracker):
         points = points.reshape(21, 3)
         xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
         z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE) / _NORMALIZE_Z
-        # World landmarks come in the crop's axes: rotate them as the image's,
-        # as MediaPipe's WorldLandmarkProjectionCalculator does.
+        # World landmarks come in the crop's axes, as in MediaPipe.
         world = world.reshape(21, 3).copy()
         world[:, :2] = world[:, :2] @ rotation(rect[3]).T
         hand = _Hand(np.c_[xy, z], float(np.ravel(handedness)[0]), world)

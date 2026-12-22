@@ -24,20 +24,13 @@ from reachy_mini_toolbox.vision._onnx import (
 )
 from reachy_mini_toolbox.vision._scheduler import FrameScheduler
 
-# Outer eye corners in the MediaPipe face mesh landmarks.
 LEFT_EYE = 33
 RIGHT_EYE = 263
 
 _LANDMARK_INPUT_SIZE = 192
-# YuNet runs on a copy of the frame downscaled to this width. On a 1280x720
-# Reachy Mini frame, 640 finds faces up to about 3.5 m away, 320 up to about 2 m.
+# Detection range on 1280x720 frames: about 3.5 m at 640, 2 m at 320.
 _DETECTION_WIDTH = 640
-# While no face is tracked, YuNet runs at most this many times per second: an
-# empty view then costs about a third of a CM4 core, and a face that comes into
-# view is found within half a second.
 _SEARCH_RATE = 2.0
-# For this long after losing a tracked face or hand, the detector runs on every
-# frame, to catch it again quickly if it only moved fast or was hidden briefly.
 _LOST_GRACE = 0.5  # seconds
 _DETECTION_SCORE = 0.6
 _YUNET_STRIDES = (8, 16, 32)
@@ -109,8 +102,6 @@ class HeadTracker:
         self._detector = make_session(
             get_model_path("face_detection_yunet_2026may.onnx"), num_threads
         )
-        # The face landmark model runs about 1.6 times faster with LiteRT than
-        # its ONNX conversion with onnxruntime on the CM4, for the same output.
         self._run_landmarks = LiteRTModel(
             get_model_path("face_landmark.tflite"), num_threads
         )
@@ -136,7 +127,7 @@ class HeadTracker:
         h, w = img.shape[:2]
         scale = _DETECTION_WIDTH / w
         nh = max(1, round(h * scale))
-        # YuNet needs both sides to be multiples of its largest stride: pad.
+        # YuNet needs both sides to be multiples of its largest stride.
         padded = np.zeros((-(-nh // 32) * 32, _DETECTION_WIDTH, 3), np.float32)
         padded[:nh] = cv2.resize(
             img, (_DETECTION_WIDTH, nh), interpolation=cv2.INTER_AREA
@@ -209,8 +200,6 @@ class HeadTracker:
             return None
         points, presence = self._landmarks(img, rect)
         if presence < self.presence_threshold:
-            # Lost the tracked face: look for it again in this frame, keeping
-            # its velocity so a moving face is not lost again right away.
             if not tracked:
                 return None
             self._next_search = 0.0
@@ -218,10 +207,8 @@ class HeadTracker:
             return self._face_points(img, previous.velocity)
         rect_found = self._rect_from_landmarks(points)
         if not tracked or _off_center(rect, rect_found):
-            # The detector's crop is coarse (its eye keypoints underestimate the
-            # head roll), and the landmarks are pulled toward the crop center when
-            # the face moved far since the last frame: run the landmarks once more
-            # on the crop they give.
+            # The detector's crop underestimates roll, and landmarks are biased
+            # toward the crop center after a fast move.
             refined, presence = self._landmarks(img, rect_found)
             if presence >= self.presence_threshold:
                 points = refined

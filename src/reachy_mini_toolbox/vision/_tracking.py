@@ -12,14 +12,8 @@ import numpy as np
 
 from reachy_mini_toolbox.vision._onnx import TrackedRect
 
-# While fewer objects than the maximum are tracked, look for new ones this often.
 _REDETECT_EVERY = 10  # frames
-# While nothing is tracked, the detector runs at most this many times per
-# second: an empty view then costs a fraction of a CM4 core, instead of a whole
-# core, and an object that comes into view is found within half a second.
 _SEARCH_RATE = 2.0
-# For this long after losing every tracked object, the detector runs on every
-# frame, to catch it again quickly if it only moved fast or was hidden briefly.
 _LOST_GRACE = 0.5  # seconds
 
 
@@ -75,7 +69,6 @@ class RoiTracker:
     def _track(self, img):
         """Return the objects found in ``img``, tracked ones first."""
         now = time.monotonic()
-        # (crop to run, its TrackedRect or None for a new object)
         tracked = [(t.predict(now), t) for t in self._tracked] if self.tracking else []
         self._frames_since_detection += 1
         if self.tracking and not tracked and now < self._next_search:
@@ -100,9 +93,7 @@ class RoiTracker:
                 continue
             next_rect = self._next_rect(found)
             if previous is not None and _off_center(rect, next_rect):
-                # The landmarks are pulled toward the crop center when the
-                # object moved far since the last frame: run them once more on
-                # the crop they give.
+                # Landmarks are biased toward the crop center after a fast move.
                 refined, presence = self._landmarks(img, next_rect)
                 if presence >= self.presence_threshold:
                     found = refined
@@ -119,9 +110,6 @@ class RoiTracker:
             )
 
         if self.tracking and self._tracked and not objects:
-            # Lost every tracked object: look again in this frame, keeping the
-            # velocity of the first one so a moving object is not lost again
-            # right away.
             velocity = self._tracked[0].velocity
             self._tracked = []
             self._next_search = 0.0
