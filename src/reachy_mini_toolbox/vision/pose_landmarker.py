@@ -193,8 +193,9 @@ class PoseLandmarker(RoiTracker):
                 return the previous result in between.
             background: Run the models in a background thread on the latest
                 frame given, so calls never wait for them and return the latest
-                result. Call ``close()`` or use the landmarker as a context
-                manager to stop it.
+                result (empty until the first frame is processed). Call
+                ``close()`` or use the landmarker as a context manager to stop
+                it.
 
         """
         self.max_objects = num_poses
@@ -317,5 +318,9 @@ class PoseLandmarker(RoiTracker):
         return PoseLandmarkerResult(landmarks, world)
 
     def detect_for_video(self, img, timestamp_ms=None):
-        """Run ``detect``: tracking already follows people between frames."""
+        """Run ``detect``: tracking already follows people between frames.
+
+        Kept for code written for MediaPipe's video mode; ``timestamp_ms`` is
+        ignored.
+        """
         return self.detect(img)
