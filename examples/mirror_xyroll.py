@@ -34,20 +34,21 @@ class PoseEstimator:
         """
         h, w, _ = image.shape
 
-        left_eye = np.array((face_landmarks[33].x, face_landmarks[33].y))
+        left_eye = np.array(
+            (face_landmarks.landmark[33].x, face_landmarks.landmark[33].y)
+        )
         left_eye = left_eye * 2 - 1
 
-        right_eye = np.array((face_landmarks[263].x, face_landmarks[263].y))
+        right_eye = np.array(
+            (face_landmarks.landmark[263].x, face_landmarks.landmark[263].y)
+        )
         right_eye = right_eye * 2 - 1
 
         eye_center = np.mean([left_eye, right_eye], axis=0)
 
         x = eye_center[0] * max_x
         y = eye_center[1] * max_y
-        # In pixels: normalized coordinates overstate the roll on non-square frames.
-        roll = np.arctan2(
-            (right_eye[1] - left_eye[1]) * h, (right_eye[0] - left_eye[0]) * w
-        )
+        roll = np.arctan2(right_eye[1] - left_eye[1], right_eye[0] - left_eye[0])
 
         pose = np.eye(4)
 
@@ -86,7 +87,7 @@ def main(draw=True):
                 if face_landmarks is not None:
                     if draw:
                         h, w, _ = img.shape
-                        for landmark in face_landmarks:
+                        for landmark in face_landmarks.landmark:
                             x, y, _ = pose_estimator.get_landmark_coords(landmark, h, w)
                             cv.circle(img, (x, y), 1, (0, 255, 0), -1)
                     pose = pose_estimator.predict(face_landmarks, img)
