@@ -1,37 +1,326 @@
-"""Hand Tracker using MediaPipe to detect hand positions in images."""
+"""Hand tracking with MediaPipe's lite palm and hand landmark models, on ONNX Runtime."""
 
-import cv2
-import mediapipe as mp
+import time
+from enum import IntEnum
+
 import numpy as np
 
-mp_drawing = mp.solutions.drawing_utils
-mp_drawing_styles = mp.solutions.drawing_styles
-mp_hands = mp.solutions.hands
+from reachy_mini_toolbox.vision._models import get_model_path
+from reachy_mini_toolbox.vision._scheduler import FrameScheduler
+from reachy_mini_toolbox.vision._utils import (
+    TrackedRect,
+    crop_rect,
+    cv2,
+    make_session,
+    model_input,
+    rect_around,
+    sigmoid,
+    to_landmarks,
+    upright_angle,
+)
+
+
+class HandLandmark(IntEnum):
+    """Indices of the 21 hand landmarks, named as in MediaPipe's ``HandLandmark``."""
+
+    WRIST = 0
+    THUMB_CMC = 1
+    THUMB_MCP = 2
+    THUMB_IP = 3
+    THUMB_TIP = 4
+    INDEX_FINGER_MCP = 5
+    INDEX_FINGER_PIP = 6
+    INDEX_FINGER_DIP = 7
+    INDEX_FINGER_TIP = 8
+    MIDDLE_FINGER_MCP = 9
+    MIDDLE_FINGER_PIP = 10
+    MIDDLE_FINGER_DIP = 11
+    MIDDLE_FINGER_TIP = 12
+    RING_FINGER_MCP = 13
+    RING_FINGER_PIP = 14
+    RING_FINGER_DIP = 15
+    RING_FINGER_TIP = 16
+    PINKY_MCP = 17
+    PINKY_PIP = 18
+    PINKY_DIP = 19
+    PINKY_TIP = 20
+
+
+WRIST = HandLandmark.WRIST
+INDEX_FINGER_MCP = HandLandmark.INDEX_FINGER_MCP
+MIDDLE_FINGER_MCP = HandLandmark.MIDDLE_FINGER_MCP
+MIDDLE_FINGER_PIP = HandLandmark.MIDDLE_FINGER_PIP
+RING_FINGER_MCP = HandLandmark.RING_FINGER_MCP
+
+_PALM_INPUT_SIZE = 192
+_LANDMARK_INPUT_SIZE = 224
+# MediaPipe's kLandmarksNormalizeZ: z must be divided by it to match MediaPipe.
+_NORMALIZE_Z = 0.4
+_PALM_SCORE = 0.5
+_PALM_NMS = 0.3
+_TRACKING_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
+_LOST_GRACE = 0.5  # seconds
+
+
+def _palm_anchors():
+    """Return the 2016 SSD anchor centers of the 192x192 palm detector."""
+    anchors = []
+    for grid, per_cell in ((24, 2), (12, 6)):
+        ys, xs = np.mgrid[0:grid, 0:grid]
+        centers = np.stack([(xs.ravel() + 0.5) / grid, (ys.ravel() + 0.5) / grid], 1)
+        anchors.append(np.repeat(centers, per_cell, axis=0))
+    return np.concatenate(anchors)
+
+
+def _off_center(crop, found):
+    """Tell whether ``found`` is off the center of ``crop`` by more than 10% of its size."""
+    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > 0.1 * crop[2]
 
 
 class HandTracker:
-    """Hand Tracker using MediaPipe Hands to detect hand positions."""
+    """Hand Tracker detecting hands and their 21 landmarks in camera frames."""
 
-    def __init__(self, nb_hands=1, model_complexity=1):
-        """Initialize the Hand Tracker."""
-        self.hands = mp_hands.Hands(
-            static_image_mode=True,
-            max_num_hands=nb_hands,
-            min_detection_confidence=0.5,
-            model_complexity=model_complexity,
+    def __init__(
+        self,
+        nb_hands=1,
+        model_complexity=1,
+        tracking=True,
+        num_threads=1,
+        presence_threshold=0.5,
+        max_rate=None,
+        background=False,
+        num_hands=None,
+        search_rate=None,
+    ):
+        """Initialize the Hand Tracker.
+
+        Models are downloaded once from the Hugging Face Hub and cached.
+
+        Args:
+            nb_hands: Maximum number of hands to detect. Same as ``num_hands``,
+                kept for backward compatibility.
+            model_complexity: Kept for backward compatibility and ignored: the
+                tracker always uses MediaPipe's lite hand models.
+            tracking: Follow hands from one frame to the next instead of
+                detecting them in every frame: steadier landmarks and much less
+                CPU. Set to False when images are unrelated stills.
+            num_threads: CPU threads for each model. 1 is the cheapest in
+                total CPU. On a Raspberry Pi CM4 at the camera's 10 fps, 2 cuts
+                the latency by about 10% for about 50% more CPU; more threads do
+                not help. 0 uses all cores.
+            presence_threshold: Minimum hand presence score of the landmark
+                model, MediaPipe's ``min_hand_presence_confidence``. Below it,
+                the hand is dropped.
+            max_rate: Run the models at most this many times per second, and
+                return the previous result in between.
+            background: Run the models in a background thread on the latest
+                frame given, so calls never wait for them and return the latest
+                result (None until the first frame is processed). Call
+                ``close()`` or use the tracker as a context manager to stop it.
+            num_hands: Maximum number of hands to detect, MediaPipe's name for
+                ``nb_hands``. When given, it is used instead of ``nb_hands``.
+            search_rate: While fewer hands than requested are tracked, run the
+                palm detector at most this many times per second instead of on
+                every call, except for half a second after losing a hand. On a
+                Raspberry Pi CM4 at 10 fps, 2 cuts the CPU of an empty view from
+                a whole core to about a fifth of one; a hand coming into view is
+                then found within ``1 / search_rate`` seconds. Only used with
+                ``tracking``.
+
+        """
+        self.num_hands = nb_hands if num_hands is None else num_hands
+        self.tracking = tracking
+        self.presence_threshold = presence_threshold
+        self.search_rate = search_rate
+        self._palm = make_session(
+            get_model_path("palm_detection_lite_int8.onnx"), num_threads
+        )
+        self._hand = make_session(
+            get_model_path("hand_landmark_lite_int8.onnx"), num_threads
+        )
+        self._anchors = _palm_anchors()
+        self._tracked = []  # TrackedRect of each hand while tracking
+        self._next_search = 0.0
+        self._lost_until = 0.0  # end of the grace period after a loss
+        self._scheduler = FrameScheduler(self._process, max_rate, background)
+
+    def close(self):
+        """Stop the background thread, if any."""
+        self._scheduler.close()
+
+    def __enter__(self):
+        """Return the tracker."""
+        return self
+
+    def __exit__(self, *exc):
+        """Stop the background thread, if any."""
+        self.close()
+
+    def _detect_palms(self, img):
+        """Return crop rects for the palms found in ``img``, most confident first."""
+        h, w = img.shape[:2]
+        scale = _PALM_INPUT_SIZE / max(h, w)
+        nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+        left, top = (_PALM_INPUT_SIZE - nw) // 2, (_PALM_INPUT_SIZE - nh) // 2
+        padded = np.zeros((_PALM_INPUT_SIZE, _PALM_INPUT_SIZE, 3), np.uint8)
+        padded[top : top + nh, left : left + nw] = cv2.resize(
+            img, (nw, nh), interpolation=cv2.INTER_AREA
+        )
+        regressors, logits = self._palm.run(None, {"input_1": model_input(padded)})
+        scores = sigmoid(logits[0, :, 0])
+        keep = np.flatnonzero(scores >= _PALM_SCORE)
+        if len(keep) == 0:
+            return []
+
+        reg = regressors[0, keep] / _PALM_INPUT_SIZE
+        anchors = self._anchors[keep]
+        offset = np.array([left, top]) / _PALM_INPUT_SIZE
+        to_pixels = _PALM_INPUT_SIZE / scale
+        centers = (reg[:, :2] + anchors - offset) * to_pixels
+        sizes = reg[:, 2:4] * to_pixels
+        keypoints = (
+            reg[:, 4:].reshape(-1, 7, 2) + anchors[:, None] - offset
+        ) * to_pixels
+        boxes = np.c_[centers - sizes / 2, sizes]
+        selected = cv2.dnn.NMSBoxes(
+            boxes.tolist(), scores[keep].tolist(), _PALM_SCORE, _PALM_NMS
         )
 
-    def get_hands_positions(self, img):
-        """Get the positions of the hands in the image."""
-        img = cv2.flip(img, 1)
+        rects = []
+        for i in np.ravel(selected):
+            angle = upright_angle(keypoints[i, 0], keypoints[i, 2])
+            width, height = sizes[i]
+            shift = np.array(
+                [0.5 * height * np.sin(angle), -0.5 * height * np.cos(angle)]
+            )
+            cx, cy = centers[i] + shift
+            rects.append((cx, cy, max(width, height) * 2.6, angle))
+        return rects
 
-        results = self.hands.process(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-        if results.multi_hand_landmarks is not None:
+    def _landmarks(self, img, rect):
+        """Run the landmark model on ``rect``: (21, 3) pixel points and presence score."""
+        crop, to_image = crop_rect(img, rect, _LANDMARK_INPUT_SIZE)
+        points, presence, _, _ = self._hand.run(None, {"input_1": model_input(crop)})
+        points = points.reshape(21, 3)
+        xy = points[:, :2] @ to_image[:, :2].T + to_image[:, 2]
+        z = points[:, 2] * (rect[2] / _LANDMARK_INPUT_SIZE) / _NORMALIZE_Z
+        return np.c_[xy, z], float(np.ravel(presence)[0])
+
+    @staticmethod
+    def _rect_from_landmarks(points):
+        """Return the crop rect of the next frame from this frame's landmarks."""
+        xy = points[:, :2]
+        middle = (
+            (xy[INDEX_FINGER_MCP] + xy[RING_FINGER_MCP]) / 2 + xy[MIDDLE_FINGER_MCP]
+        ) / 2
+        angle = upright_angle(xy[WRIST], middle)
+        return rect_around(xy[_TRACKING_LANDMARKS], angle, 2.0, shift_y=-0.1)
+
+    @staticmethod
+    def _overlaps(rect, rects):
+        """Tell whether ``rect`` is centered inside one of ``rects``."""
+        return any(
+            np.hypot(rect[0] - r[0], rect[1] - r[1]) < 0.5 * max(rect[2], r[2]) / 2
+            for r in rects
+        )
+
+    def _hands_points(self, img):
+        """Return the (21, 3) pixel landmarks of each hand in ``img``."""
+        now = time.monotonic()
+        hands, next_tracked = [], []
+        velocity = (0.0, 0.0)  # given to hands found again after a loss
+
+        def add(rect, previous):
+            """Run the landmark model on ``rect``; tell whether a hand is there."""
+            points, presence = self._landmarks(img, rect)
+            if presence < self.presence_threshold:
+                return False
+            next_rect = self._rect_from_landmarks(points)
+            if previous is not None and _off_center(rect, next_rect):
+                # Landmarks are biased toward the crop center after a fast move.
+                refined, presence = self._landmarks(img, next_rect)
+                if presence >= self.presence_threshold:
+                    points = refined
+                    next_rect = self._rect_from_landmarks(points)
+            if not self._overlaps(next_rect, [t.rect for t in next_tracked]):
+                hands.append(points)  # else two crops converged on the same hand
+                next_tracked.append(
+                    previous.follow(next_rect, now)
+                    if previous is not None
+                    else TrackedRect(next_rect, now, velocity)
+                )
+            return True
+
+        for previous in self._tracked:
+            if not add(previous.predict(now), previous):
+                velocity = previous.velocity
+                self._next_search = 0.0
+                self._lost_until = now + _LOST_GRACE
+
+        throttled = self.tracking and self.search_rate is not None
+        if len(next_tracked) < self.num_hands and not (
+            throttled and now < self._next_search
+        ):
+            if throttled and now >= self._lost_until:
+                self._next_search = now + 1.0 / self.search_rate
+            for rect in self._detect_palms(img):
+                if len(next_tracked) >= self.num_hands:
+                    break
+                if not self._overlaps(rect, [t.rect for t in next_tracked]):
+                    add(rect, None)
+
+        self._tracked = next_tracked if self.tracking else []
+        return hands
+
+    def _process(self, img):
+        """Run the models on one frame: pixel landmarks of each hand and frame size, or None."""
+        hands = self._hands_points(img)
+        if not hands:
+            return None
+        h, w = img.shape[:2]
+        return hands, w, h
+
+    def get_hands_landmarks(self, img):
+        """Get the 21 MediaPipe landmarks of each hand in the image.
+
+        Coordinates are mirrored horizontally, like in ``get_hands_positions``:
+        ``x`` and ``y`` are in [0, 1] in the mirrored image.
+
+        Args:
+            img: BGR image.
+
+        Returns:
+            A list with one list of 21 landmarks per hand, or None if no hand is
+            detected. Index them with ``HandLandmark``; as with MediaPipe, they
+            can also be read as ``landmarks.landmark[i]``.
+
+        """
+        result = self._scheduler(img)
+        if result is None:
+            return None
+        hands, w, h = result
+        mirrored = []
+        for points in hands:
+            points = points.copy()
+            points[:, 0] = w - points[:, 0]
+            mirrored.append(to_landmarks(points, w, h))
+        return mirrored
+
+    def get_hands_positions(self, img):
+        """Get the positions of the hands in the image.
+
+        Args:
+            img: BGR image.
+
+        Returns:
+            A list of palm centers normalized to [-1, 1], or None if no hand is detected.
+
+        """
+        hands_landmarks = self.get_hands_landmarks(img)
+        if hands_landmarks:
             palm_centers = []
-            for landmarks in results.multi_hand_landmarks:
-                middle_finger_pip_landmark = landmarks.landmark[
-                    mp_hands.HandLandmark.MIDDLE_FINGER_PIP
-                ]
+            for landmarks in hands_landmarks:
+                middle_finger_pip_landmark = landmarks[MIDDLE_FINGER_PIP]
                 palm_center = np.array(
                     [middle_finger_pip_landmark.x, middle_finger_pip_landmark.y]
                 )

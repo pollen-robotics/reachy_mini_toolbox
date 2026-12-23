@@ -4,17 +4,24 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reachy_mini_toolbox"
-version = "1.1.2"
+version = "1.2.0"
 authors = [{ name = "Pollen Robotics", email = "contact@pollen-robotics.com" }]
 description = ""
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 dependencies = []
 
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff==0.12.0"]
-vision = ["mediapipe==0.10.14", "opencv-python<=5.0"]
+vision = [
+    "huggingface_hub>=0.23",
+    "numpy",
+    "onnxruntime>=1.16,<2",
+    "opencv-python>=4.5",
+    # No wheels for Intel Macs: only the hand tracker runs there.
+    "ai-edge-litert; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+]
 moves = ["soundfile==0.13.1", "sounddevice==0.5.1"]
 
 [project.scripts]

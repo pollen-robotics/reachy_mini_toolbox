@@ -1,0 +1,36 @@
+"""Locate the models used by the trackers, downloading them on first use."""
+
+try:
+    from huggingface_hub import hf_hub_download
+except ImportError as e:
+    raise ImportError(
+        "The vision tools need huggingface_hub. Install them using "
+        "'pip install reachy_mini_toolbox[vision]'."
+    ) from e
+
+# File: (repository, commit). Provenance in models/README.md.
+_HUB_MODELS = {
+    "face_landmark.tflite": (
+        "pollen-robotics/face_landmark_mediapipe_lite",
+        "73b6a7f2a22104b14016a3c6ce804844a94b7611",
+    ),
+    # Keep in sync with the reachy_mini daemon's face tracking.
+    "face_detection_yunet_2026may.onnx": (
+        "pollen-robotics/face_detection_yunet_2026may",
+        "2b8e922362946a0db67e861bae0f77826980effd",
+    ),
+    "palm_detection_lite_int8.onnx": (
+        "pollen-robotics/hand_tracking_mediapipe_lite_int8",
+        "d1db1940f894e7fe840406a144e6e8d3528d823a",
+    ),
+    "hand_landmark_lite_int8.onnx": (
+        "pollen-robotics/hand_tracking_mediapipe_lite_int8",
+        "d1db1940f894e7fe840406a144e6e8d3528d823a",
+    ),
+}
+
+
+def get_model_path(name: str) -> str:
+    """Return a local path to the model ``name``, downloading it on first use."""
+    repo_id, revision = _HUB_MODELS[name]
+    return hf_hub_download(repo_id, name, revision=revision, token=False)
