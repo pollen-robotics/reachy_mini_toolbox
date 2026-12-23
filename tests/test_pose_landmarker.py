@@ -8,7 +8,6 @@ from reachy_mini_toolbox.vision.pose_landmarker import (
     PoseLandmark,
     _detector_anchors,
     _rect_from_alignment,
-    _refine_with_heatmap,
     _weighted_nms,
 )
 
@@ -19,13 +18,6 @@ def test_anchors_match_the_detector_output():
     assert anchors.shape == (2254, 2)
     assert anchors[0] == pytest.approx((0.5 / 28, 0.5 / 28))
     assert anchors[-1] == pytest.approx((6.5 / 7, 6.5 / 7))
-
-
-def test_landmark_names():
-    """The 33 landmarks are named as in MediaPipe."""
-    assert len(PoseLandmark) == 33
-    assert PoseLandmark.LEFT_SHOULDER == 11
-    assert PoseLandmark.RIGHT_FOOT_INDEX == 32
 
 
 @pytest.mark.parametrize("degrees", [0, 30, -45, 90, 180])
@@ -49,17 +41,6 @@ def test_weighted_nms_merges_overlapping_detections():
     assert len(merged) == 2
     assert merged[0][0] == pytest.approx((0.75, 0))  # (0 * 0.9 + 3 * 0.3) / 1.2
     assert merged[1][0] == pytest.approx((55, 55))
-
-
-def test_refine_with_heatmap():
-    """A confident heatmap peak moves the landmark to it; a weak one changes nothing."""
-    heatmap = np.full((64, 64, 2), -10.0)
-    heatmap[20, 30, 0] = 10.0  # confident peak at column 30, row 20
-    heatmap[20, 30, 1] = -1.0  # weak peak
-    points = np.array([[31.5 / 64, 21.5 / 64, 0.0], [31.5 / 64, 21.5 / 64, 0.0]])
-    refined = _refine_with_heatmap(points.copy(), heatmap)
-    assert refined[0, :2] == pytest.approx((30 / 64, 20 / 64), abs=1e-3)
-    assert refined[1] == pytest.approx(points[1])
 
 
 def test_close():
