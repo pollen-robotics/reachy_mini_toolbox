@@ -1,6 +1,5 @@
 """Hand tracking with MediaPipe's lite palm and hand landmark models, on ONNX Runtime."""
 
-import time
 from enum import IntEnum
 from typing import NamedTuple
 
@@ -8,8 +7,8 @@ import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
 from reachy_mini_toolbox.vision._scheduler import FrameScheduler
+from reachy_mini_toolbox.vision._tracking import RoiTracker
 from reachy_mini_toolbox.vision._utils import (
-    TrackedRect,
     crop_rect,
     cv2,
     make_session,
@@ -69,7 +68,6 @@ _NORMALIZE_Z = 0.4
 _PALM_SCORE = 0.5
 _PALM_NMS = 0.3
 _TRACKING_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
-_LOST_GRACE = 0.5  # seconds
 
 
 def _palm_anchors():
@@ -82,12 +80,7 @@ def _palm_anchors():
     return np.concatenate(anchors)
 
 
-def _off_center(crop, found):
-    """Tell whether ``found`` is off the center of ``crop`` by more than 10% of its size."""
-    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > 0.1 * crop[2]
-
-
-class HandTracker:
+class HandTracker(RoiTracker):
     """Hand Tracker detecting hands and their 21 landmarks in camera frames."""
 
     def __init__(
@@ -149,9 +142,7 @@ class HandTracker:
             get_model_path("hand_landmark_lite_int8.onnx"), num_threads
         )
         self._anchors = _palm_anchors()
-        self._tracked = []  # TrackedRect of each hand while tracking
-        self._next_search = 0.0
-        self._lost_until = 0.0  # end of the grace period after a loss
+        self._init_tracking()
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
     def close(self):
@@ -166,7 +157,12 @@ class HandTracker:
         """Stop the background thread, if any."""
         self.close()
 
-    def _detect_palms(self, img):
+    @property
+    def max_objects(self):
+        """Maximum number of hands to track."""
+        return self.num_hands
+
+    def _detect(self, img):
         """Return crop rects for the palms found in ``img``, most confident first."""
         h, w = img.shape[:2]
         scale = _PALM_INPUT_SIZE / max(h, w)
@@ -223,74 +219,18 @@ class HandTracker:
         return hand, float(np.ravel(presence)[0])
 
     @staticmethod
-    def _rect_from_landmarks(points):
+    def _next_rect(hand):
         """Return the crop rect of the next frame from this frame's landmarks."""
-        xy = points[:, :2]
+        xy = hand.points[:, :2]
         middle = (
             (xy[INDEX_FINGER_MCP] + xy[RING_FINGER_MCP]) / 2 + xy[MIDDLE_FINGER_MCP]
         ) / 2
         angle = upright_angle(xy[WRIST], middle)
         return rect_around(xy[_TRACKING_LANDMARKS], angle, 2.0, shift_y=-0.1)
 
-    @staticmethod
-    def _overlaps(rect, rects):
-        """Tell whether ``rect`` is centered inside one of ``rects``."""
-        return any(
-            np.hypot(rect[0] - r[0], rect[1] - r[1]) < 0.5 * max(rect[2], r[2]) / 2
-            for r in rects
-        )
-
-    def _hands_points(self, img):
-        """Return a ``_Hand`` for each hand in ``img``."""
-        now = time.monotonic()
-        hands, next_tracked = [], []
-        velocity = (0.0, 0.0)  # given to hands found again after a loss
-
-        def add(rect, previous):
-            """Run the landmark model on ``rect``; tell whether a hand is there."""
-            hand, presence = self._landmarks(img, rect)
-            if presence < self.presence_threshold:
-                return False
-            next_rect = self._rect_from_landmarks(hand.points)
-            if previous is not None and _off_center(rect, next_rect):
-                # Landmarks are biased toward the crop center after a fast move.
-                refined, presence = self._landmarks(img, next_rect)
-                if presence >= self.presence_threshold:
-                    hand = refined
-                    next_rect = self._rect_from_landmarks(hand.points)
-            if not self._overlaps(next_rect, [t.rect for t in next_tracked]):
-                hands.append(hand)  # else two crops converged on the same hand
-                next_tracked.append(
-                    previous.follow(next_rect, now)
-                    if previous is not None
-                    else TrackedRect(next_rect, now, velocity)
-                )
-            return True
-
-        for previous in self._tracked:
-            if not add(previous.predict(now), previous):
-                velocity = previous.velocity
-                self._next_search = 0.0
-                self._lost_until = now + _LOST_GRACE
-
-        throttled = self.tracking and self.search_rate is not None
-        if len(next_tracked) < self.num_hands and not (
-            throttled and now < self._next_search
-        ):
-            if throttled and now >= self._lost_until:
-                self._next_search = now + 1.0 / self.search_rate
-            for rect in self._detect_palms(img):
-                if len(next_tracked) >= self.num_hands:
-                    break
-                if not self._overlaps(rect, [t.rect for t in next_tracked]):
-                    add(rect, None)
-
-        self._tracked = next_tracked if self.tracking else []
-        return hands
-
     def _process(self, img):
         """Run the models on one frame: a ``_Hand`` for each hand and the frame size, or None."""
-        hands = self._hands_points(img)
+        hands = self._track(img)
         if not hands:
             return None
         h, w = img.shape[:2]

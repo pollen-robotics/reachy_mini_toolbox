@@ -35,6 +35,14 @@ _HUB_MODELS = {
         "pollen-robotics/hand_tracking_mediapipe_lite_int8",
         "d1db1940f894e7fe840406a144e6e8d3528d823a",
     ),
+    "pose_detector.tflite": (
+        "pollen-robotics/pose_landmarker_lite_noseg",
+        "9b095c4d1b77f5b9673be12e1d65d05399e21ce1",
+    ),
+    "pose_landmarks_detector_lite_noseg.tflite": (
+        "pollen-robotics/pose_landmarker_lite_noseg",
+        "9b095c4d1b77f5b9673be12e1d65d05399e21ce1",
+    ),
 }
 
 

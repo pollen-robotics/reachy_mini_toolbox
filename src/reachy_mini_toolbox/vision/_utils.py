@@ -68,9 +68,9 @@ class LiteRTModel:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError as e:
             raise ImportError(
-                "The face tracker and the gesture recognizer need LiteRT, which has "
-                "wheels for Linux, Windows and Apple silicon Macs. Install it using "
-                "'pip install reachy_mini_toolbox[vision]'."
+                "The face tracker, the gesture recognizer and the pose landmarker "
+                "need LiteRT, which has wheels for Linux, Windows and Apple silicon "
+                "Macs. Install it using 'pip install reachy_mini_toolbox[vision]'."
             ) from e
 
         self._interpreter = Interpreter(
@@ -111,17 +111,19 @@ def sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -80, 80)))
 
 
-def model_input(image):
-    """Return a BGR image as a batch of one RGB float32 image in [0, 1]."""
-    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)[None].astype(np.float32) / 255.0
+def model_input(image, signed=False):
+    """Return a BGR image as a batch of one RGB float32 image in [0, 1], or [-1, 1] if ``signed``."""
+    rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)[None].astype(np.float32)
+    return (rgb - 127.5) / 127.5 if signed else rgb / 255.0
 
 
-def crop_rect(image, rect, size):
+def crop_rect(image, rect, size, replicate=False):
     """Crop a rotated square from ``image`` into a ``size`` x ``size`` image.
 
     ``rect`` is ``(cx, cy, side, angle)`` in pixels and radians: the crop's x
-    axis points along ``angle`` in the image. Returns the crop and the 2x3
-    affine transform mapping crop pixels back to image pixels.
+    axis points along ``angle`` in the image. Outside the image, the crop is
+    black, or repeats the image's edge pixels if ``replicate``. Returns the
+    crop and the 2x3 affine transform mapping crop pixels back to image pixels.
     """
     cx, cy, side, angle = rect
     to_image = np.empty((2, 3))
@@ -132,7 +134,7 @@ def crop_rect(image, rect, size):
         cv2.invertAffineTransform(to_image),
         (size, size),
         flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_CONSTANT,
+        borderMode=cv2.BORDER_REPLICATE if replicate else cv2.BORDER_CONSTANT,
         borderValue=(0, 0, 0),
     )
     return crop, to_image

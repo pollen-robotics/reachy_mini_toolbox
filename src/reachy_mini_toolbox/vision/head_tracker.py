@@ -1,14 +1,12 @@
 """Face tracking with YuNet (ONNX Runtime) and MediaPipe's lite face landmark model (LiteRT)."""
 
-import time
-
 import numpy as np
 
 from reachy_mini_toolbox.vision._models import get_model_path
 from reachy_mini_toolbox.vision._scheduler import FrameScheduler
+from reachy_mini_toolbox.vision._tracking import RoiTracker
 from reachy_mini_toolbox.vision._utils import (
     LiteRTModel,
-    TrackedRect,
     crop_rect,
     cv2,
     make_session,
@@ -24,15 +22,9 @@ RIGHT_EYE = 263
 _LANDMARK_INPUT_SIZE = 192
 # Detection range on 1280x720 frames: about 3.5 m at 640, 2 m at 320.
 _DETECTION_WIDTH = 640
-_LOST_GRACE = 0.5  # seconds
 _DETECTION_SCORE = 0.6
 _YUNET_STRIDES = (8, 16, 32)
 _FACE_SCALE = 1.5  # crop size relative to the face, as in MediaPipe
-
-
-def _off_center(crop, found):
-    """Tell whether the face ``found`` is off the center of ``crop`` by more than 10% of its size."""
-    return np.hypot(found[0] - crop[0], found[1] - crop[1]) > 0.1 * crop[2]
 
 
 def _landmark(face_landmarks, index):
@@ -52,8 +44,12 @@ def _roll(left_eye, right_eye, width, height):
     )
 
 
-class HeadTracker:
+class HeadTracker(RoiTracker):
     """Head Tracker estimating the eye center and head roll from face landmarks."""
+
+    max_objects = 1
+    # YuNet's crop underestimates the head roll.
+    refine_detections = True
 
     def __init__(
         self,
@@ -104,9 +100,7 @@ class HeadTracker:
         self._run_landmarks = LiteRTModel(
             get_model_path("face_landmark.tflite"), num_threads
         )
-        self._next_search = 0.0
-        self._lost_until = 0.0  # end of the grace period after a loss
-        self._tracked = None  # TrackedRect of the face while tracking
+        self._init_tracking()
         self._scheduler = FrameScheduler(self._process, max_rate, background)
 
     def close(self):
@@ -122,7 +116,7 @@ class HeadTracker:
         self.close()
 
     def _detect(self, img):
-        """Return the crop rect of the most confident face found by YuNet, or None."""
+        """Return the crop rect of the most confident face found by YuNet, if any."""
         h, w = img.shape[:2]
         scale = _DETECTION_WIDTH / w
         nh = max(1, round(h * scale))
@@ -158,10 +152,10 @@ class HeadTracker:
                     (cell + eyes) * stride,  # eye in the image left, then right
                 )
         if best is None:
-            return None
+            return []
         center, size, eyes = (v / scale for v in best)
         angle = np.arctan2(eyes[1, 1] - eyes[0, 1], eyes[1, 0] - eyes[0, 0])
-        return (center[0], center[1], size.max() * _FACE_SCALE, angle)
+        return [(center[0], center[1], size.max() * _FACE_SCALE, angle)]
 
     def _landmarks(self, img, rect):
         """Run the landmark model on ``rect``: (468, 3) pixel points and presence score."""
@@ -174,59 +168,19 @@ class HeadTracker:
         return np.c_[xy, z], presence
 
     @staticmethod
-    def _rect_from_landmarks(points):
+    def _next_rect(points):
         """Return the crop rect around face landmarks, rotated so the eyes are level."""
         eyes = points[RIGHT_EYE, :2] - points[LEFT_EYE, :2]
         angle = np.arctan2(eyes[1], eyes[0])
         return rect_around(points[:, :2], angle, _FACE_SCALE)
 
-    def _face_points(self, img, velocity=(0.0, 0.0)):
-        """Return the (468, 3) pixel landmarks of the tracked face, or None."""
-        now = time.monotonic()
-        previous = self._tracked
-        tracked = self.tracking and previous is not None
-        throttled = self.tracking and self.search_rate is not None
-        if tracked:
-            rect = previous.predict(now)
-        elif throttled and now < self._next_search:
-            return None  # no face in view: wait before running YuNet again
-        else:
-            if throttled and now >= self._lost_until:
-                self._next_search = now + 1.0 / self.search_rate
-            rect = self._detect(img)
-        self._tracked = None
-        if rect is None:
-            return None
-        points, presence = self._landmarks(img, rect)
-        if presence < self.presence_threshold:
-            if not tracked:
-                return None
-            self._next_search = 0.0
-            self._lost_until = now + _LOST_GRACE
-            return self._face_points(img, previous.velocity)
-        rect_found = self._rect_from_landmarks(points)
-        if not tracked or _off_center(rect, rect_found):
-            # The detector's crop underestimates roll, and landmarks are biased
-            # toward the crop center after a fast move.
-            refined, presence = self._landmarks(img, rect_found)
-            if presence >= self.presence_threshold:
-                points = refined
-        if self.tracking:
-            rect = self._rect_from_landmarks(points)
-            self._tracked = (
-                previous.follow(rect, now)
-                if tracked
-                else TrackedRect(rect, now, velocity)
-            )
-        return points
-
     def _process(self, img):
         """Run the models on one frame: (468, 3) pixel landmarks and frame size, or None."""
-        points = self._face_points(img)
-        if points is None:
+        faces = self._track(img)
+        if not faces:
             return None
         h, w = img.shape[:2]
-        return points, w, h
+        return faces[0], w, h
 
     def get_face_landmarks(self, img):
         """Return the 468 landmarks of the face in a BGR camera frame, or None.
