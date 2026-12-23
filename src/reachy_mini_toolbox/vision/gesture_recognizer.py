@@ -1,0 +1,170 @@
+"""Gesture recognition like MediaPipe's: hand tracking, then its gesture models on LiteRT."""
+
+from typing import List, NamedTuple
+
+import numpy as np
+
+from reachy_mini_toolbox.vision._models import get_model_path
+from reachy_mini_toolbox.vision._utils import (
+    Landmark,
+    LandmarkList,
+    LiteRTModel,
+    NormalizedLandmark,
+    to_landmarks,
+)
+from reachy_mini_toolbox.vision.hand_tracker import HandTracker
+
+# Must match the classifier's output order (its packed labels.txt).
+GESTURES = (
+    "None",
+    "Closed_Fist",
+    "Open_Palm",
+    "Pointing_Up",
+    "Thumb_Down",
+    "Thumb_Up",
+    "Victory",
+    "ILoveYou",
+)
+# Index 0 is a right hand in MediaPipe's hand model.
+_HANDEDNESS = ("Right", "Left")
+
+
+class Category(NamedTuple):
+    """A classification, with the fields of MediaPipe's ``Category``."""
+
+    index: int
+    score: float
+    display_name: str
+    category_name: str
+
+
+class GestureRecognizerResult(NamedTuple):
+    """The hands in a frame, with the fields of MediaPipe's result, one entry per hand.
+
+    Landmarks are not mirrored; world landmarks are in meters around the hand's center.
+    """
+
+    gestures: List[List[Category]]
+    handedness: List[List[Category]]
+    hand_landmarks: List[List[NormalizedLandmark]]
+    hand_world_landmarks: List[List[Landmark]]
+
+
+def _normalize_object(points):
+    """Move landmark 0 to the origin and scale the hand to a unit size, as MediaPipe does."""
+    points = points - points[0]
+    size = np.ptp(points[:, :2], axis=0).max() + 1e-5
+    return points / size
+
+
+class GestureRecognizer(HandTracker):
+    """Gesture Recognizer classifying the gesture of each tracked hand."""
+
+    def __init__(
+        self,
+        num_hands=1,
+        tracking=True,
+        num_threads=1,
+        presence_threshold=0.5,
+        max_rate=None,
+        background=False,
+        search_rate=None,
+    ):
+        """Initialize the Gesture Recognizer.
+
+        Models are downloaded once from the Hugging Face Hub and cached.
+
+        Args:
+            num_hands: Maximum number of hands to recognize, as in MediaPipe.
+            tracking: Follow hands from one frame to the next instead of
+                detecting them in every frame. Set to False when images are
+                unrelated stills.
+            num_threads: CPU threads for each model, see ``HandTracker``.
+            presence_threshold: Minimum hand presence score, MediaPipe's
+                ``min_hand_presence_confidence``, see ``HandTracker``.
+            max_rate: Run the models at most this many times per second, and
+                return the previous result in between.
+            background: Run the models in a background thread on the latest
+                frame given, so calls never wait for them and return the
+                latest result (empty until the first frame is processed).
+                Call ``close()`` or use the recognizer as a context manager
+                to stop it.
+            search_rate: While fewer hands than requested are tracked, run the
+                palm detector at most this many times per second instead of on
+                every call, see ``HandTracker``.
+
+        """
+        super().__init__(
+            num_hands=num_hands,
+            tracking=tracking,
+            num_threads=num_threads,
+            presence_threshold=presence_threshold,
+            max_rate=max_rate,
+            background=background,
+            search_rate=search_rate,
+        )
+        self._embedder = LiteRTModel(
+            get_model_path("gesture_embedder.tflite"), num_threads
+        )
+        self._classifier = LiteRTModel(
+            get_model_path("canned_gesture_classifier.tflite"), num_threads
+        )
+
+    def _gesture(self, hand, width, height):
+        """Return the scores of the gestures of one hand, in ``GESTURES`` order."""
+        # MediaPipe's aspect ratio correction: x and y in the same unit.
+        scale = max(width, height)
+        points = hand.points / (scale, scale, width)
+        points[:, :2] += (0.5 - width / (2 * scale), 0.5 - height / (2 * scale))
+        (embedding,) = self._embedder(
+            _normalize_object(points)[None].astype(np.float32),
+            np.array([[hand.handedness]], np.float32),
+            _normalize_object(hand.world)[None].astype(np.float32),
+        )
+        (scores,) = self._classifier(embedding)
+        return scores[0]
+
+    def _process(self, img):
+        """Run the models on one frame: hands, frame size and gesture scores, or None."""
+        result = super()._process(img)
+        if result is None:
+            return None
+        hands, w, h = result
+        return hands, w, h, [self._gesture(hand, w, h) for hand in hands]
+
+    def recognize(self, img):
+        """Recognize the gesture of each hand in a BGR camera frame.
+
+        Args:
+            img: BGR image, as ``reachy_mini.media.get_frame()`` returns it.
+
+        Returns:
+            A ``GestureRecognizerResult``, with empty lists if no hand is found.
+
+        """
+        result = self._scheduler(img)
+        if result is None:
+            return GestureRecognizerResult([], [], [], [])
+        hands, w, h, scores = result
+        gestures, handedness, landmarks, world = [], [], [], []
+        for hand, hand_scores in zip(hands, scores):
+            best = int(np.argmax(hand_scores))
+            # MediaPipe leaves the index of gesture categories at -1.
+            gestures.append(
+                [Category(-1, float(hand_scores[best]), "", GESTURES[best])]
+            )
+            right = hand.handedness >= 0.5
+            score = hand.handedness if right else 1.0 - hand.handedness
+            label = _HANDEDNESS[0 if right else 1]
+            handedness.append([Category(0 if right else 1, score, label, label)])
+            landmarks.append(to_landmarks(hand.points, w, h))
+            world.append(LandmarkList(Landmark(*p) for p in hand.world.tolist()))
+        return GestureRecognizerResult(gestures, handedness, landmarks, world)
+
+    def recognize_for_video(self, img, timestamp_ms=None):
+        """Run ``recognize``: tracking already follows hands between frames.
+
+        Kept for code written for MediaPipe's video mode; ``timestamp_ms`` is
+        ignored.
+        """
+        return self.recognize(img)

@@ -14,6 +14,14 @@ _HUB_MODELS = {
         "pollen-robotics/face_landmark_mediapipe_lite",
         "73b6a7f2a22104b14016a3c6ce804844a94b7611",
     ),
+    "gesture_embedder.tflite": (
+        "pollen-robotics/gesture_recognizer_mediapipe",
+        "cd0634d3ba7783b62581e7a03d9b2b6667a69ca6",
+    ),
+    "canned_gesture_classifier.tflite": (
+        "pollen-robotics/gesture_recognizer_mediapipe",
+        "cd0634d3ba7783b62581e7a03d9b2b6667a69ca6",
+    ),
     # Keep in sync with the reachy_mini daemon's face tracking.
     "face_detection_yunet_2026may.onnx": (
         "pollen-robotics/face_detection_yunet_2026may",

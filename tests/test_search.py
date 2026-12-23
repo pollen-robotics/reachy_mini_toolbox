@@ -1,5 +1,7 @@
 """Every call looks for new objects, unless ``search_rate`` throttles the detector."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -37,7 +39,9 @@ def _fake_models(tracker, monkeypatch, detect):
 
     monkeypatch.setattr(tracker, detect.__name__, fake_detect)
     monkeypatch.setattr(
-        tracker, "_landmarks", lambda img, rect: (np.zeros((468, 3)), float(img.max()))
+        tracker,
+        "_landmarks",
+        lambda img, rect: (SimpleNamespace(points=None), float(img.max())),
     )
     monkeypatch.setattr(tracker, "_rect_from_landmarks", lambda points: RECT)
     return calls
